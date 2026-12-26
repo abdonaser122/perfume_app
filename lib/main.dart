@@ -195,49 +195,118 @@ class Login extends StatefulWidget {
 }
 
 class _LoginState extends State<Login> {
-  final email = TextEditingController();
+  final user = TextEditingController();
   final password = TextEditingController();
   bool busy = false;
+  bool hidden = true;
 
   Future<void> signIn() async {
+    final name = user.text.trim().toLowerCase();
+    if (name.isEmpty || password.text.isEmpty) {
+      return toast(context, 'اكتب اليوزر والباسورد');
+    }
     setState(() => busy = true);
     try {
-      await supa.auth
-          .signInWithPassword(email: email.text.trim(), password: password.text);
-    } on AuthException catch (e) {
-      if (mounted) toast(context, 'فشل الدخول: ${e.message}');
+      // اليوزر بيتحول لإيميل داخلي، ولو اتكتب إيميل كامل بيتبعت زي ما هو
+      await supa.auth.signInWithPassword(
+          email: name.contains('@') ? name : '$name@perfume.app',
+          password: password.text);
+    } on AuthException catch (_) {
+      if (mounted) toast(context, 'اليوزر أو الباسورد غلط');
     } catch (_) {
       if (mounted) toast(context, 'مفيش اتصال بالإنترنت');
     }
     if (mounted) setState(() => busy = false);
   }
 
+  InputDecoration field(String label, IconData icon, [Widget? suffix]) => InputDecoration(
+        hintText: label,
+        prefixIcon: Icon(icon, color: const Color(0xFF6366F1)),
+        suffixIcon: suffix,
+        filled: true,
+        fillColor: const Color(0xFFF6F5FC),
+        border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+      );
+
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(children: [
-              const Text('Perfume', style: TextStyle(fontSize: 32, color: purple)),
-              const SizedBox(height: 24),
-              TextField(
-                controller: email,
-                keyboardType: TextInputType.emailAddress,
-                textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(labelText: 'الإيميل'),
+        body: Container(
+          width: double.infinity,
+          height: double.infinity,
+          decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [Color(0xFF4A35A0), Color(0xFF2B1F6B), Color(0xFF16103A)])),
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(children: [
+                  const Icon(Icons.local_florist, size: 80, color: Colors.white),
+                  const Text('Perfume',
+                      style: TextStyle(
+                          fontSize: 40, fontWeight: FontWeight.bold, color: Colors.white)),
+                  const Text('محلك كله في مكان واحد',
+                      style: TextStyle(color: Colors.white70)),
+                  const SizedBox(height: 28),
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                        color: Colors.white, borderRadius: BorderRadius.circular(32)),
+                    child: Column(children: [
+                      const Text('تسجيل الدخول',
+                          style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF4F46E5))),
+                      const SizedBox(height: 20),
+                      TextField(
+                        controller: user,
+                        autocorrect: false,
+                        textInputAction: TextInputAction.next,
+                        decoration: field('اليوزر', Icons.person_outline),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: password,
+                        obscureText: hidden,
+                        onSubmitted: (_) => signIn(),
+                        decoration: field(
+                            'الباسورد',
+                            Icons.lock_outline,
+                            IconButton(
+                              onPressed: () => setState(() => hidden = !hidden),
+                              icon: Icon(hidden
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined),
+                            )),
+                      ),
+                      const SizedBox(height: 22),
+                      InkWell(
+                        onTap: busy ? null : signIn,
+                        borderRadius: BorderRadius.circular(18),
+                        child: Ink(
+                          height: 60,
+                          decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(18),
+                              gradient: const LinearGradient(
+                                  colors: [Color(0xFF4F46E5), Color(0xFF8B5CF6)])),
+                          child: Center(
+                            child: Text(busy ? 'استنى...' : 'دخول',
+                                style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white)),
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ]),
               ),
-              TextField(
-                controller: password,
-                obscureText: true,
-                textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(labelText: 'الباسورد'),
-              ),
-              const SizedBox(height: 24),
-              FilledButton(
-                onPressed: busy ? null : signIn,
-                child: Text(busy ? 'استنى...' : 'دخول'),
-              ),
-            ]),
+            ),
           ),
         ),
       );
