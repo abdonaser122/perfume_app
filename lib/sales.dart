@@ -157,8 +157,11 @@ class _SalesPageState extends State<SalesPage> {
           backgroundColor: payIco.$2.withAlpha(28),
           child: payIcon(pay, payIco.$2),
         ),
-        title: Text(when(lines.first['created_at']), style: cairo(14, FontWeight.w700)),
-        subtitle: Text('$count صنف · $pay', style: cairo(12)),
+        title: Text('#$bill',
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.right,
+            style: cairo(17, FontWeight.w900)),
+        subtitle: Text('${when(lines.first['created_at'])}\n$count صنف · $pay', style: cairo(12)),
         trailing: Text(money(total), style: cairo(16, FontWeight.w900, purple)),
         onTap: () async {
           await Navigator.push(
@@ -204,6 +207,7 @@ class BillPage extends StatelessWidget {
           decoration: BoxDecoration(
               color: purple.withAlpha(18), borderRadius: BorderRadius.circular(20)),
           child: Column(children: [
+            Text('#$bill', textDirection: TextDirection.ltr, style: cairo(18, FontWeight.w900)),
             Text(when(lines.first['created_at']), style: cairo(13, FontWeight.w600)),
             const SizedBox(height: 4),
             Text(money(total), style: cairo(30, FontWeight.w900, purple)),
