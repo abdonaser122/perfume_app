@@ -340,7 +340,10 @@ class _NamesPageState extends State<NamesPage> {
       for (final size in sizes)
         if (productOf(n, size) != null) productOf(n, size)!['price'] as num
     ];
-    const bottle = Center(child: Icon(Icons.local_florist, size: 40, color: purple));
+    // صورة مؤقتة لحد ما تختار صورة للعطر
+    const bottle = ColoredBox(
+        color: Colors.white,
+        child: Image(image: AssetImage('assets/perfume.jpg'), fit: BoxFit.contain));
     return Material(
       color: lilac,
       borderRadius: BorderRadius.circular(16),

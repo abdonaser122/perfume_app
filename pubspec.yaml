@@ -11,3 +11,5 @@ dependencies:
   url_launcher: ^6.3.0
 flutter:
   uses-material-design: true
+  assets:
+    - assets/perfume.jpg
