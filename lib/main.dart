@@ -1099,9 +1099,7 @@ class _NamesPageState extends State<NamesPage> {
     ];
     final fav = favOf(n);
     // صورة مؤقتة لحد ما تختار صورة للعطر
-    const bottle = ColoredBox(
-        color: Colors.white,
-        child: Image(image: AssetImage('assets/perfume.jpg'), fit: BoxFit.contain));
+    final bottle = CustomPaint(painter: NameBottle(n));
 
     Widget round(IconData icon, VoidCallback onTap) => Material(
           color: Colors.white,
@@ -1615,4 +1613,48 @@ class MonthPage extends StatelessWidget {
           ),
         ),
       );
+}
+
+// صورة تقريبية لكل عطر: شكل ولون ثابتين حسب اسمه
+class NameBottle extends CustomPainter {
+  final String name;
+  NameBottle(this.name);
+
+  static const tones = [
+    Color(0xFF7A1F2B), Color(0xFF1D3466), Color(0xFFD9A441), Color(0xFF232323),
+    Color(0xFFE58FA8), Color(0xFF2F6B57), Color(0xFF6A2C9B), Color(0xFF4A90B8),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final seed = name.codeUnits.fold<int>(7, (a, b) => (a * 31 + b) & 0x7fffffff);
+    final color = tones[seed % tones.length];
+    final shape = (seed ~/ 8) % 3;
+    final h = size.height, cx = size.width / 2;
+    canvas.drawRect(Offset.zero & size, Paint()..color = color.withAlpha(25));
+
+    final w = h * const [.46, .56, .36][shape];
+    final body = Rect.fromLTWH(cx - w / 2, h * .36, w, h * .52);
+    final radius = Radius.circular(const [10.0, 60.0, 6.0][shape]);
+    final glass = Paint()
+      ..shader = LinearGradient(
+              colors: [color, Color.lerp(color, Colors.white, .55)!, color])
+          .createShader(body);
+    final gold = Paint()..color = const Color(0xFFD4AF6A);
+
+    canvas.drawRect(Rect.fromLTWH(cx - h * .045, h * .28, h * .09, h * .09), gold);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(cx - h * .09, h * .14, h * .18, h * .15), const Radius.circular(6)),
+        Paint()..color = seed.isEven ? const Color(0xFF262626) : const Color(0xFFB8934F));
+    canvas.drawRRect(RRect.fromRectAndRadius(body, radius), glass);
+    canvas.drawRect(
+        Rect.fromCenter(center: body.center, width: w * .6, height: h * .13),
+        Paint()..color = Colors.white);
+    canvas.drawRect(
+        Rect.fromCenter(center: body.center, width: w * .4, height: h * .012), gold);
+  }
+
+  @override
+  bool shouldRepaint(NameBottle old) => old.name != name;
 }
