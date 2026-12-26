@@ -1361,7 +1361,7 @@ class _NamesPageState extends State<NamesPage> {
     final r = await ask(context, 'إضافة عطر', ['اسم العطر']);
     if (r == null || r[0].isEmpty || !mounted) return;
     final ok = await send(context, () => supa.from('names').upsert({'name': r[0]}));
-    // العطر مش بيظهر في المتجر غير بصورة، فنفتح التعديل على طول
+    // نفتح التعديل على طول عشان تختار الصورة والأسعار
     if (ok && mounted) {
       await showDialog(context: context, builder: (_) => EditDialog(r[0]));
     }
@@ -1503,9 +1503,11 @@ class _NamesPageState extends State<NamesPage> {
 
   @override
   Widget build(BuildContext context) {
+    // يظهر أي عطر ليه صورة، أو متسجل في قايمة العطور (زي المضاف من المشتريات)
+    final added = {for (final n in store.value?['names'] ?? []) n as String};
     final shown = perfumes
         .where((n) =>
-            imageOf(n) != null &&
+            (imageOf(n) != null || added.contains(n)) &&
             n.toLowerCase().contains(query.toLowerCase()) &&
             (filter == 'الكل' || (filter == 'المفضلة' ? favOf(n) : catOf(n) == filter)))
         .toList();
