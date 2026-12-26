@@ -545,7 +545,7 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['المتجر', 'الجرد', 'المصاريف'];
+    const titles = ['المتجر', 'المخزون', 'المصاريف'];
     return Scaffold(
       // القايمة بتطلع من اليمين، وتقدر تسحبها من نص الشاشة
       drawer: SideMenu(tab: tab, onTab: (i) => setState(() => tab = i)),
@@ -572,7 +572,7 @@ class _ShellState extends State<Shell> {
 const barColor = Color(0xFF241A5E);
 const barItems = [
   (Icons.storefront_outlined, 'متجر'),
-  (Icons.inventory_2_outlined, 'جرد'),
+  (Icons.inventory_2_outlined, 'المخزون'),
   (Icons.payments_outlined, 'مصاريف'),
 ];
 
@@ -765,7 +765,7 @@ class _SideMenuState extends State<SideMenu> {
             child: ListView(padding: EdgeInsets.zero, children: [
               tabItem(Icons.storefront_outlined, 'متجر', 0),
               tabItem(Icons.payments_outlined, 'مصاريف', 2),
-              tabItem(Icons.inventory_2_outlined, 'الجرد', 1),
+              tabItem(Icons.inventory_2_outlined, 'المخزون', 1),
               const Divider(color: Colors.white24),
               item(Icons.notifications_outlined, 'التنبيهات', () => open(const AlertsPage()),
                   badge: alertsOn ? lowOil.length : 0),
