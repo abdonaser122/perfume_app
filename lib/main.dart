@@ -12,13 +12,14 @@ import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'inventory.dart';
+import 'sales.dart';
 
-const purple = Color(0xFF6A2C9B);
-const lilac = Color(0xFFEEE3F8);
+const purple = Color(0xFF6A2FC8);
+const lilac = Color(0xFFF2E9FF);
 const pays = ['كاش', 'فيزا', 'فودافون كاش'];
 const sizes = [50, 100, 200];
 const payIcons = {
-  'كاش': (Icons.payments, Color(0xFF2E7D32)),
+  'كاش': (Icons.payments, Color(0xFF9D71E8)),
   'فيزا': (Icons.credit_card, Color(0xFF1A4FA0)),
   'فودافون كاش': (Icons.phone_android, Color(0xFFD50000)),
 };
@@ -369,7 +370,7 @@ class _LoginState extends State<Login> {
 
   InputDecoration field(String label, IconData icon, [Widget? suffix]) => InputDecoration(
         hintText: label,
-        prefixIcon: Icon(icon, color: const Color(0xFF6366F1)),
+        prefixIcon: Icon(icon, color: const Color(0xFF6A2FC8)),
         suffixIcon: suffix,
         filled: true,
         fillColor: const Color(0xFFF6F5FC),
@@ -386,7 +387,7 @@ class _LoginState extends State<Login> {
               gradient: LinearGradient(
                   begin: Alignment.topRight,
                   end: Alignment.bottomLeft,
-                  colors: [Color(0xFF4A35A0), Color(0xFF2B1F6B), Color(0xFF16103A)])),
+                  colors: [Color(0xFF6A2FC8), Color(0xFF25134D), Color(0xFF0B0720)])),
           child: SafeArea(
             child: Center(
               child: SingleChildScrollView(
@@ -417,7 +418,7 @@ class _LoginState extends State<Login> {
                           style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.bold,
-                              color: Color(0xFF4F46E5))),
+                              color: Color(0xFF6A2FC8))),
                       const SizedBox(height: 20),
                       TextField(
                         controller: user,
@@ -449,10 +450,10 @@ class _LoginState extends State<Login> {
                           decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(18),
                               gradient: const LinearGradient(
-                                  colors: [Color(0xFF4F46E5), Color(0xFF8B5CF6)]),
+                                  colors: [Color(0xFF6A2FC8), Color(0xFF9D71E8)]),
                               boxShadow: const [
                                 BoxShadow(
-                                    color: Color(0x666366F1),
+                                    color: Color(0x666A2FC8),
                                     blurRadius: 18,
                                     offset: Offset(0, 8))
                               ]),
@@ -485,7 +486,8 @@ class PageHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final meta = supa.auth.currentUser?.userMetadata ?? {};
     final email = supa.auth.currentUser?.email ?? '';
-    final name = meta['name'] ?? userName(email);
+    // الاسم اللي اتسجل، ولو مفيش بنعرض اليوزر (من غير الإيميل)
+    final name = meta['name'] ?? email.split('@').first;
     final String? avatar = meta['avatar'];
     final greet = DateTime.now().hour < 12 ? 'صباح الخير' : 'مساء الخير';
     // LTR عشان الصورة تفضل على الشمال فعلاً، والكلام جوه بيفضل عربي
@@ -518,7 +520,7 @@ class PageHeader extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(greet, style: cairo(13, FontWeight.w500, Colors.black54)),
-                    Text('أهلاً، $name',
+                    Text(name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: cairo(17, FontWeight.w800)),
@@ -604,10 +606,16 @@ class _ShellState extends State<Shell> {
     super.initState();
     WidgetsBinding.instance
         .addPostFrameCallback((_) => checkUpdate(context, silent: true));
-    if (isAdmin) supa.rpc('auto_backup').then((_) {}, onError: (_) {});
-    // تحديث الجلسة عشان صلاحيات المستخدم تبقى آخر حاجة
-    supa.auth.refreshSession().then((_) => refresh(), onError: (_) => refresh());
-    timer = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
+    // البيانات بتتحمل على طول، والجلسة بتتحدث في الخلفية
+    refresh();
+    supa.auth.refreshSession().then((_) => refresh(), onError: (_) {});
+    // النسخة التلقائية بعد ما الشاشة تفتح، عشان ما تزحمش التحميل
+    if (isAdmin) {
+      Future.delayed(const Duration(seconds: 5),
+          () => supa.rpc('auto_backup').then((_) {}, onError: (_) {}));
+    }
+    // تحديث كل دقيقة بدل كل 15 ثانية، عشان ما يحملش كل الداتا كتير
+    timer = Timer.periodic(const Duration(seconds: 60), (_) => refresh());
   }
 
   @override
@@ -632,7 +640,7 @@ class _ShellState extends State<Shell> {
       width: 64,
       height: 64,
       child: FloatingActionButton(
-        backgroundColor: const Color(0xFF6C68F0),
+        backgroundColor: const Color(0xFF6A2FC8),
         foregroundColor: Colors.white,
         shape: const CircleBorder(),
         onPressed: () {
@@ -671,7 +679,7 @@ class _ShellState extends State<Shell> {
   }
 }
 
-const barColor = Color(0xFF241A5E);
+const barColor = Color(0xFF25134D);
 const barItems = [
   (Icons.storefront_outlined, 'متجر'),
   (Icons.inventory_2_outlined, 'المخزون'),
@@ -709,7 +717,7 @@ class CurvedBar extends StatelessWidget {
                       decoration: const BoxDecoration(
                           shape: BoxShape.circle,
                           gradient: LinearGradient(
-                              colors: [Color(0xFF4F46E5), Color(0xFFC026D3)])),
+                              colors: [Color(0xFF6A2FC8), Color(0xFF9D71E8)])),
                       child: Icon(barItems[index].$1, color: Colors.white),
                     ),
                   ),
@@ -869,6 +877,7 @@ class _SideMenuState extends State<SideMenu> {
               tabItem(Icons.payments_outlined, 'مصاريف', 2),
               tabItem(Icons.inventory_2_outlined, 'المخزون', 1),
               item(Icons.shopping_cart_outlined, 'المشتريات', () => open(const PurchasesPage())),
+              item(Icons.receipt_long_outlined, 'المبيعات', () => open(const SalesPage())),
               const Divider(color: Colors.white24),
               item(Icons.notifications_outlined, 'التنبيهات', () => open(const AlertsPage()),
                   badge: alertsOn ? lowOil.length : 0),
@@ -1050,9 +1059,9 @@ class _SettingsPageState extends State<SettingsPage> {
           width: 42,
           height: 42,
           decoration: BoxDecoration(
-              color: red ? const Color(0xFFFFEBEE) : const Color(0xFFEEF0FF),
+              color: red ? const Color(0xFFFFEBEE) : const Color(0xFFF2E9FF),
               borderRadius: BorderRadius.circular(12)),
-          child: Icon(icon, color: red ? Colors.red : const Color(0xFF6366F1)),
+          child: Icon(icon, color: red ? Colors.red : const Color(0xFF6A2FC8)),
         ),
         title: Text(title,
             style: TextStyle(fontWeight: FontWeight.bold, color: red ? Colors.red : null)),
@@ -1065,7 +1074,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final String? avatar = meta['avatar'];
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F3FC),
+      backgroundColor: const Color(0xFFF6F3FC),
       appBar: pageBar(context, 'الإعدادات', busy: busy),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Card(
@@ -1107,7 +1116,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
           row(Icons.lock_reset, 'تغيير الباسورد', onTap: changePassword),
           SwitchListTile(
-            secondary: const Icon(Icons.notifications_outlined, color: Color(0xFF6366F1)),
+            secondary: const Icon(Icons.notifications_outlined, color: Color(0xFF6A2FC8)),
             title: const Text('التنبيهات', style: TextStyle(fontWeight: FontWeight.bold)),
             subtitle: const Text('عداد الزيت اللي قرب يخلص'),
             value: alertsOn,
@@ -1233,8 +1242,8 @@ class NamesPage extends StatefulWidget {
   State<NamesPage> createState() => _NamesPageState();
 }
 
-const wine = Color(0xFF6E1423);
-const cream = Color(0xFFFBF6F2);
+const wine = Color(0xFF25134D);
+const cream = Color(0xFFF6F3FC);
 const categories = ['حريمي', 'رجالي', 'للجنسين'];
 
 String catOf(String n) => (store.value?['info'] ?? {})[n]?['cat'] ?? 'للجنسين';
@@ -1286,7 +1295,7 @@ class _NamesPageState extends State<NamesPage> {
       color: Colors.white,
       shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFFECE6F3))),
+          side: const BorderSide(color: Color(0xFFE4D6F8))),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () =>
@@ -1331,9 +1340,9 @@ class _NamesPageState extends State<NamesPage> {
     );
   }
 
-  static const purple = Color(0xFF5B2A91);
-  static const lilac = Color(0xFFEFE6FA);
-  static const night = Color(0xFF24123F);
+  static const purple = Color(0xFF6A2FC8);
+  static const lilac = Color(0xFFF2E9FF);
+  static const night = Color(0xFF0B0720);
 
   Widget circle(String label, IconData icon) => InkWell(
         onTap: () => setState(() => filter = label),
@@ -1368,7 +1377,7 @@ class _NamesPageState extends State<NamesPage> {
         height: 180,
         padding: const EdgeInsetsDirectional.fromSTEB(18, 16, 8, 16),
         decoration: BoxDecoration(
-            gradient: const LinearGradient(colors: [lilac, Color(0xFFD9C4F2)]),
+            gradient: const LinearGradient(colors: [lilac, Color(0xFFD1B8FF)]),
             borderRadius: BorderRadius.circular(22)),
         child: Row(children: [
           Expanded(
@@ -1420,26 +1429,14 @@ class _NamesPageState extends State<NamesPage> {
                 hintText: 'ابحث عن عطر أو ماركة',
                 prefixIcon: const Icon(Icons.search),
                 filled: true,
-                fillColor: const Color(0xFFF6F1FB),
+                fillColor: const Color(0xFFF2E9FF),
                 contentPadding: EdgeInsets.zero,
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
               ),
             ),
             const SizedBox(height: 12),
-            if (best.isNotEmpty) ...[
-              heading('الأكثر مبيعاً'),
-              SizedBox(
-                height: 220,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: best.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 12),
-                  itemBuilder: (_, i) => SizedBox(width: 140, child: card(best[i])),
-                ),
-              ),
-              heading('كل العطور'),
-            ],
+            heading('كل العطور'),
           ]),
         ),
         if (shown.isEmpty)
@@ -1890,7 +1887,7 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
         labelStyle: cairo(14, FontWeight.w600, Colors.black54),
         prefixIcon: Icon(icon, color: purple),
         filled: true,
-        fillColor: const Color(0xFFF6F3FA),
+        fillColor: const Color(0xFFF6F3FC),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
@@ -1906,7 +1903,7 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
         decoration: BoxDecoration(
-            color: selected ? tint : const Color(0xFFF6F3FA),
+            color: selected ? tint : const Color(0xFFF6F3FC),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: selected ? tint : Colors.transparent, width: 2)),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -2059,7 +2056,7 @@ class _MoneyPageState extends State<MoneyPage> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(28),
-          gradient: const LinearGradient(colors: [Color(0xFF6D4AE8), Color(0xFF4A2FD0)])),
+          gradient: const LinearGradient(colors: [Color(0xFF9D71E8), Color(0xFF6A2FC8)])),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           IconButton(
@@ -2105,7 +2102,7 @@ class _MoneyPageState extends State<MoneyPage> {
           Expanded(
             child: FilledButton.icon(
                 style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white, foregroundColor: const Color(0xFF4A2FD0)),
+                    backgroundColor: Colors.white, foregroundColor: const Color(0xFF6A2FC8)),
                 onPressed: () => addExpense(context),
                 icon: const Icon(Icons.add),
                 label: const Text('مصروف')),

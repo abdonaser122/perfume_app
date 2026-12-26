@@ -33,11 +33,11 @@ const invIcons = <String, IconData>{
 const pickIcons = ['drop', 'bottle', 'box', 'flower', 'spa', 'star'];
 
 const invColors = [
-  0xFF6A2C9B, 0xFF4F46E5, 0xFF1565C0, 0xFF00838F, 0xFF2E7D32, 0xFF9E9D24,
-  0xFFB7791F, 0xFFE65100, 0xFFC62828, 0xFFAD1457, 0xFF6D4C41, 0xFF37474F,
+  0xFF6A2FC8, 0xFF6A2FC8, 0xFF1565C0, 0xFF00838F, 0xFF9D71E8, 0xFF9E9D24,
+  0xFF6A2FC8, 0xFFE65100, 0xFFC62828, 0xFFAD1457, 0xFF6D4C41, 0xFF37474F,
 ];
 const pickColors = [
-  0xFF6A2C9B, 0xFF4F46E5, 0xFF1565C0, 0xFF00838F, 0xFF2E7D32, 0xFF9E9D24, 0xFFB7791F,
+  0xFF6A2FC8, 0xFF6A2FC8, 0xFF1565C0, 0xFF00838F, 0xFF9D71E8, 0xFF9E9D24, 0xFF6A2FC8,
 ];
 
 class InvStyle {
@@ -51,9 +51,9 @@ class InvStyle {
 
 const tabIds = ['oil', 'bottle', 'custom'];
 const tabDefaults = {
-  'oil': InvStyle('زيوت', 0xFFB7791F, 'drop'),
-  'bottle': InvStyle('ازازة', 0xFF1565C0, 'bottle'),
-  'custom': InvStyle('إضافات', 0xFF2E7D32, 'box'),
+  'oil': InvStyle('زيوت', 0xFF6A2FC8, 'drop'),
+  'bottle': InvStyle('ازازة', 0xFF25134D, 'bottle'),
+  'custom': InvStyle('إضافات', 0xFF9D71E8, 'box'),
 };
 
 List get _tabRows => store.value?['inv_tabs'] ?? [];
@@ -184,7 +184,7 @@ class _StockPageState extends State<StockPage> {
           child: Container(
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-                color: const Color(0xFFF4F1F8), borderRadius: BorderRadius.circular(20)),
+                color: const Color(0xFFF2E9FF), borderRadius: BorderRadius.circular(20)),
             child: Row(children: [
               for (var i = 0; i < periodNames.length; i++)
                 Expanded(
@@ -471,7 +471,7 @@ class _OilsPageState extends State<OilsPage> {
           final shown =
               perfumes.where((n) => n.toLowerCase().contains(query.toLowerCase())).toList();
           return Scaffold(
-            backgroundColor: const Color(0xFFF8F6FB),
+            backgroundColor: const Color(0xFFF6F3FC),
             appBar: pageBar(context, s.name),
             body: CustomScrollView(slivers: [
               SliverPadding(
@@ -579,7 +579,7 @@ class _OilInfoDialogState extends State<OilInfoDialog> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                    color: const Color(0xFFF6F3FA),
+                    color: const Color(0xFFF6F3FC),
                     borderRadius: BorderRadius.circular(20)),
                 child: picked != null
                     ? Image.memory(picked!, fit: BoxFit.contain)
@@ -598,7 +598,7 @@ class _OilInfoDialogState extends State<OilInfoDialog> {
                 labelText: 'اسم الزيت',
                 labelStyle: cairo(14, FontWeight.w600, Colors.black54),
                 filled: true,
-                fillColor: const Color(0xFFF6F3FA),
+                fillColor: const Color(0xFFF6F3FC),
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
               ),
@@ -942,7 +942,7 @@ class _EditSheetState extends State<EditSheet> {
   InputDecoration field(String label) => InputDecoration(
         labelText: label,
         filled: true,
-        fillColor: const Color(0xFFF6F3FA),
+        fillColor: const Color(0xFFF6F3FC),
         border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
       );
@@ -984,7 +984,7 @@ class _EditSheetState extends State<EditSheet> {
                   onTap: () => setState(() => icon = k),
                   child: CircleAvatar(
                     radius: 22,
-                    backgroundColor: icon == k ? Color(color) : const Color(0xFFF1EEF5),
+                    backgroundColor: icon == k ? Color(color) : const Color(0xFFF2E9FF),
                     child: Icon(invIcons[k],
                         color: icon == k ? Colors.white : Colors.black54),
                   ),
