@@ -2182,7 +2182,7 @@ class MonthPage extends StatelessWidget {
   }
 
   Future<void> addOil(BuildContext context) async {
-    final r = await ask(context, 'إضافة زيت', ['الجرامات'], numbers: true);
+    final r = await ask(context, 'إضافة كمية الزيت', ['الكمية بالجرام'], numbers: true);
     if (r == null || !context.mounted) return;
     final g = num.tryParse(r[0]);
     if (g == null || g <= 0) return toast(context, 'الوزن غير صحيح');
