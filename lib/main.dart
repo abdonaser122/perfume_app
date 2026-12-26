@@ -2544,75 +2544,213 @@ class PayPage extends StatelessWidget {
 }
 
 // مبيعات الصنف من أول الشهر
-class MonthPage extends StatelessWidget {
+// صفحة الزيت: الفلتر، والباقي، والمبيعات حسب المقاس، والفواتير
+class MonthPage extends StatefulWidget {
   final String base;
   const MonthPage(this.base, {super.key});
+  @override
+  State<MonthPage> createState() => _MonthPageState();
+}
 
-  Future<List<Map<String, dynamic>>> month() {
-    final now = DateTime.now();
-    final start = DateTime(now.year, now.month).toUtc().toIso8601String();
-    final ids = [
+class _MonthPageState extends State<MonthPage> {
+  int period = 2; // الافتراضي من أول الشهر
+  DateTimeRange? custom;
+  late Future<List<Map<String, dynamic>>> sales = load();
+
+  Future<List<Map<String, dynamic>>> load() async {
+    final ids = {
       for (final p in products)
-        if (p['base'] == base) p['id'] as int
+        if (p['base'] == widget.base) p['id']
+    };
+    final rows = await salesRows(spanFor(period, 7, custom));
+    return [
+      for (final r in rows)
+        if (ids.contains(r['product_id'])) r
     ];
-    return supa
-        .from('sales')
-        .select()
-        .inFilter('product_id', ids)
-        .gte('created_at', start)
-        .order('created_at', ascending: false);
   }
 
-  Future<void> cancel(BuildContext context, Map s) async {
-    final yes = await showDialog<bool>(
+  void select(int p, [DateTimeRange? r]) => setState(() {
+        period = p;
+        custom = r;
+        sales = load();
+      });
+
+  Future<void> pickCustom() async {
+    final r = await showDateRangePicker(
       context: context,
-      builder: (c) => AlertDialog(content: const Text('إلغاء البيعة؟'), actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا')),
-        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('أيوه')),
-      ]),
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now(),
+      initialDateRange: custom,
+      helpText: 'من يوم لحد يوم',
     );
-    if (yes != true || !context.mounted) return;
-    await send(context, () => supa.rpc('cancel_sale', params: {'p_id': s['id']}));
+    if (r != null && mounted) select(period, r);
+  }
+
+  // الفاتورة كاملة (بكل أصنافها) عشان التعديل والحذف
+  Future<void> openBill(int bill) async {
+    try {
+      final lines = await supa
+          .from('sales')
+          .select('id, bill, product_id, name, qty, amount, grams, pay, seller, created_at')
+          .eq('bill', bill)
+          .order('id', ascending: false);
+      if (lines.isEmpty || !mounted) return;
+      await Navigator.push(
+          context, MaterialPageRoute(builder: (_) => BillPage(bill, lines)));
+      if (mounted) setState(() => sales = load());
+    } catch (_) {
+      if (mounted) toast(context, 'مشكلة في الاتصال');
+    }
+  }
+
+  String get label => custom != null
+      ? '${dayKey(custom!.start)}  ←  ${dayKey(custom!.end)}'
+      : const ['النهارده', 'من أول الأسبوع', 'من أول الشهر'][period];
+
+  Widget chip(String text, bool selected, VoidCallback onTap) => Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            decoration: BoxDecoration(
+                color: selected ? purple : Colors.transparent,
+                borderRadius: BorderRadius.circular(14)),
+            child: Text(text,
+                textAlign: TextAlign.center,
+                style: cairo(14, FontWeight.w700, selected ? Colors.white : muted)),
+          ),
+        ),
+      );
+
+  Widget filterBar() => Container(
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(color: lilac, borderRadius: BorderRadius.circular(18)),
+        child: Row(children: [
+          for (final (i, text) in const [(0, 'اليوم'), (1, 'الأسبوع'), (2, 'الشهر')])
+            chip(text, custom == null && period == i, () => select(i)),
+          chip('من - إلى', custom != null, pickCustom),
+        ]),
+      );
+
+  Widget sizeRow(int size, num count) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(children: [
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text('$size ML',
+                  textDirection: TextDirection.ltr, style: cairo(16, FontWeight.w800)),
+            ),
+          ),
+          Text(trim(count), style: cairo(20, FontWeight.w900, purple)),
+        ]),
+      );
+
+  Widget billCard(int bill, List<Map<String, dynamic>> lines) {
+    final items = [
+      for (final r in lines)
+        '${RegExp(r'(\d+) مل$').firstMatch('${r['name']}')?[1] ?? '-'} مل'
+            '${r['qty'] == 1 ? '' : ' ×${r['qty']}'}'
+            '${r['amount'] == 0 ? ' (هدية)' : ''}'
+    ].join(' + ');
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        onTap: () => openBill(bill),
+        title: Row(children: [
+          Text('#$bill',
+              textDirection: TextDirection.ltr, style: cairo(16, FontWeight.w900, purple)),
+          const SizedBox(width: 10),
+          Expanded(child: Text(items, style: cairo(14, FontWeight.w700))),
+        ]),
+        subtitle: Text('${when(lines.first['created_at'])} · ${lines.first['pay']}',
+            style: cairo(12, FontWeight.w500, muted)),
+        trailing: Text(money(sum(lines)), style: cairo(14, FontWeight.w800)),
+      ),
+    );
+  }
+
+  List<Widget> body(List<Map<String, dynamic>> rows) {
+    final counts = <int, num>{for (final s in sizes) s: 0};
+    final bills = <int, List<Map<String, dynamic>>>{};
+    for (final r in rows) {
+      final m = RegExp(r'(\d+) مل$').firstMatch('${r['name']}');
+      if (m != null) {
+        final size = int.parse(m[1]!);
+        counts[size] = (counts[size] ?? 0) + (r['qty'] as num);
+      }
+      final bill = (r['bill'] ?? r['id']) as int;
+      bills.putIfAbsent(bill, () => []).add(r);
+    }
+    final grams = rows.fold<num>(0, (a, r) => a + ((r['grams'] ?? 0) as num));
+    return [
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('المبيعات $label', style: cairo(14, FontWeight.w700, muted)),
+            for (final s in sizes) sizeRow(s, counts[s] ?? 0),
+            const Divider(),
+            Row(children: [
+              Expanded(child: Text('مجموع الوزن المباع', style: cairo(15, FontWeight.w800))),
+              Text('${trim(grams)} جم', style: cairo(20, FontWeight.w900, purple)),
+            ]),
+          ]),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+        child: Text('الفواتير (${bills.length})', style: cairo(17, FontWeight.w800)),
+      ),
+      if (bills.isEmpty) const Center(child: Text('مفيش فواتير في المدة دي')),
+      for (final e in bills.entries) billCard(e.key, e.value),
+    ];
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: pageBar(context, base),
+        appBar: pageBar(context, ''),
         body: ValueListenableBuilder(
           valueListenable: store,
-          builder: (_, __, ___) => FutureBuilder(
-            future: month(),
-            builder: (context, snap) {
-              if (snap.hasError) return const Center(child: Text('مش قادر أجيب المبيعات'));
-              final sales = snap.data;
-              if (sales == null) return const Center(child: CircularProgressIndicator());
-              final count = sales.fold<num>(0, (a, s) => a + s['qty']);
-              final grams = sales.fold<num>(0, (a, s) => a + s['grams']);
-              return ListView(padding: const EdgeInsets.all(16), children: [
-                Text('الوزن المتبقي: ${oilOf(base)} جم',
-                    style: const TextStyle(fontSize: 20)),
-                Text('من أول الشهر: $count عبوة  |  $grams جم  |  ${money(sum(sales))}',
-                    style: const TextStyle(fontSize: 16, color: purple)),
-                const Divider(),
-                if (sales.isEmpty)
-                  emptyNote(
-                    icon: Icons.receipt_long_outlined,
-                    text: 'مفيش مبيعات للصنف ده الشهر ده',
-                    hint: 'أول ما تبيعه من المتجر هيظهر هنا.',
-                    button: 'رجوع',
-                    onTap: () => Navigator.pop(context),
-                  ),
-                for (final s in sales)
-                  ListTile(
-                    title: Text(
-                        '${s['name']}${s['amount'] == 0 ? ' (هدية)' : ''}'),
-                    subtitle: Text('${when(s['created_at'])}  |  ${s['pay']}'),
-                    trailing: Text(money(s['amount'])),
-                    onLongPress: () => cancel(context, s),
-                  ),
-              ]);
-            },
-          ),
+          builder: (_, __, ___) =>
+              ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+            filterBar(),
+            const SizedBox(height: 16),
+            Text(widget.base,
+                textAlign: TextAlign.center, style: cairo(22, FontWeight.w900)),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              decoration: BoxDecoration(
+                  gradient: const LinearGradient(colors: [purpleLight, purple]),
+                  borderRadius: BorderRadius.circular(22)),
+              child: Column(children: [
+                Text('الوزن المتبقي', style: cairo(14, FontWeight.w600, Colors.white70)),
+                Text('${trim(oilOf(widget.base))} جم',
+                    style: cairo(32, FontWeight.w900, Colors.white)),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            FutureBuilder(
+              future: sales,
+              builder: (_, snap) {
+                if (snap.hasError) {
+                  return Center(
+                      child: TextButton(
+                          onPressed: () => select(period, custom),
+                          child: const Text('مش قادر أجيب المبيعات، حاول تاني')));
+                }
+                if (snap.connectionState != ConnectionState.done || snap.data == null) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: body(snap.data!));
+              },
+            ),
+          ]),
         ),
       );
 }
