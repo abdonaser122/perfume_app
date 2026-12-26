@@ -707,7 +707,9 @@ class _ShellState extends State<Shell> {
         valueListenable: store,
         builder: (_, value, __) {
           if (value == null) return const Center(child: CircularProgressIndicator());
-          return const [NamesPage(), StockPage(), MoneyPage()][tab];
+          // من غير const، عشان الصفحة تتحدث لما البيانات تتغير
+          // ignore: prefer_const_constructors
+          return [NamesPage(), StockPage(), MoneyPage()][tab];
         },
       ),
       // end في العربي يعني تحت على الشمال
@@ -1480,7 +1482,7 @@ class _NamesPageState extends State<NamesPage> {
           ]),
         ),
         if (shown.isEmpty)
-          const SliverToBoxAdapter(
+          SliverToBoxAdapter(
               child: Padding(
                   padding: EdgeInsets.zero,
                   child: emptyNote(
