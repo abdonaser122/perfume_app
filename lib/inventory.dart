@@ -724,7 +724,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
     }
   }
 
-  int tab = 0;
+  int tab = 1; // يبدأ على الزيوت
   String query = '';
 
   // تاب تفاصيل العطر: أسعار الأحجام وكمية الزيت. من غير اسم يبقى عطر جديد
@@ -753,7 +753,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
         decoration: BoxDecoration(
             color: const Color(0xFFF4F1F8), borderRadius: BorderRadius.circular(20)),
         child: Row(children: [
-          for (var i = 0; i < 3; i++)
+          for (var i = 0; i < 4; i++)
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -764,7 +764,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
                   decoration: BoxDecoration(
                       color: tab == i ? purple : Colors.transparent,
                       borderRadius: BorderRadius.circular(16)),
-                  child: Text(const ['الزيوت', 'الأزايز', 'الأصناف'][i],
+                  child: Text(const ['الإضافات', 'الزيوت', 'الأزايز', 'الأصناف'][i],
                       textAlign: TextAlign.center,
                       style: cairo(14, FontWeight.w700,
                           tab == i ? Colors.white : Colors.black54)),
@@ -855,8 +855,35 @@ class _PurchasesPageState extends State<PurchasesPage> {
             final bottleTint = tabStyle('bottle').tint;
             final customTint = tabStyle('custom').tint;
 
+            final Widget logs = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              section('آخر الإضافات'),
+            FutureBuilder(
+              future: log(),
+              builder: (_, snap) {
+                if (snap.hasError) return Text('مش قادر أجيب الإضافات', style: cairo(14));
+                final list = snap.data;
+                if (list == null) return const Center(child: CircularProgressIndicator());
+                if (list.isEmpty) return Text('لسه مفيش إضافات', style: cairo(14));
+                return Column(children: [
+                  for (final e in list)
+                    Card(
+                      elevation: 0,
+                      child: ListTile(
+                        title: Text('${kindNames[e['kind']]} · ${e['name']}',
+                            style: cairo(14, FontWeight.w700)),
+                        subtitle: Text(when(e['created_at']), style: cairo(12)),
+                        trailing: Text('+${trim(e['amount'])}',
+                            style: cairo(16, FontWeight.w900, const Color(0xFF1B8A4B))),
+                      ),
+                    ),
+                ]);
+              },
+            ),
+
+            ]);
             final Widget content = switch (tab) {
-              0 => Column(children: [
+              0 => logs,
+              1 => Column(children: [
                   TextFormField(
                     initialValue: query,
                     onChanged: (v) => setState(() => query = v),
@@ -882,7 +909,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
                       ),
                   ]),
                 ]),
-              1 => grid([
+              2 => grid([
                   for (final size in sizes)
                     gridCard(
                       title: '$size مل',
@@ -910,29 +937,6 @@ class _PurchasesPageState extends State<PurchasesPage> {
               tabBar(),
               const SizedBox(height: 14),
               content,
-              section('آخر الإضافات'),
-              FutureBuilder(
-                future: log(),
-                builder: (_, snap) {
-                  if (snap.hasError) return Text('مش قادر أجيب الإضافات', style: cairo(14));
-                  final list = snap.data;
-                  if (list == null) return const Center(child: CircularProgressIndicator());
-                  if (list.isEmpty) return Text('لسه مفيش إضافات', style: cairo(14));
-                  return Column(children: [
-                    for (final e in list)
-                      Card(
-                        elevation: 0,
-                        child: ListTile(
-                          title: Text('${kindNames[e['kind']]} · ${e['name']}',
-                              style: cairo(14, FontWeight.w700)),
-                          subtitle: Text(when(e['created_at']), style: cairo(12)),
-                          trailing: Text('+${trim(e['amount'])}',
-                              style: cairo(16, FontWeight.w900, const Color(0xFF1B8A4B))),
-                        ),
-                      ),
-                  ]);
-                },
-              ),
             ]);
           },
         ),
