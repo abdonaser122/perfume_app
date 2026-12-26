@@ -1,0 +1,576 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+const purple = Color(0xFF6A2C9B);
+const lilac = Color(0xFFEEE3F8);
+const pays = ['كاش', 'فيزا', 'فودافون كاش'];
+const sizes = [50, 100, 200];
+const supabaseUrl = 'https://zhgbuvvdhnfzuazwztrn.supabase.co';
+const supabaseKey = 'sb_publishable_7thJ3jdsgwfVMGRf3h9dlg_12hDEQ9k';
+
+SupabaseClient get supa => Supabase.instance.client;
+
+// كل بيانات التطبيق، والصفحات بتتحدث لما تتغير
+final store = ValueNotifier<Map<String, dynamic>?>(null);
+
+Future<void> reload() async {
+  final r = await supa.rpc('app_data');
+  store.value = Map<String, dynamic>.from(r as Map);
+}
+
+List get products => store.value?['products'] ?? [];
+num oilOf(String base) => (store.value?['oil'] ?? {})[base] ?? 0;
+List<String> get perfumes {
+  final all = <String>{
+    for (final p in products)
+      if (p['base'] != null) p['base'] as String,
+    for (final n in store.value?['names'] ?? []) n as String,
+    for (final k in (store.value?['oil'] ?? {}).keys) k as String,
+  }.toList();
+  all.sort();
+  return all;
+}
+
+Map? productOf(String base, int size) {
+  for (final p in products) {
+    if (p['base'] == base && p['size'] == size) return p as Map;
+  }
+  return null;
+}
+
+String money(num v) => '${v.toStringAsFixed(0)} ج.م';
+String when(String s) => DateTime.parse(s).toLocal().toString().substring(0, 16);
+num sum(Iterable l) => l.fold<num>(0, (s, e) => s + e['amount']);
+
+void toast(BuildContext context, String t) =>
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+
+// أي تعديل على السيرفر يعدي من هنا
+Future<bool> send(BuildContext context, Future<dynamic> Function() action) async {
+  var ok = false;
+  try {
+    await action();
+    ok = true;
+  } on PostgrestException catch (e) {
+    if (context.mounted) toast(context, e.code == '23505' ? 'متسجل قبل كده' : e.message);
+  } catch (_) {
+    if (context.mounted) toast(context, 'مشكلة في الاتصال، راجع قبل ما تعيد');
+  }
+  try {
+    await reload();
+  } catch (_) {}
+  return ok;
+}
+
+Future<List<String>?> ask(BuildContext context, String title, List<String> labels,
+    {bool numbers = false}) {
+  final c = labels.map((_) => TextEditingController()).toList();
+  return showDialog<List<String>>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < labels.length; i++)
+            TextField(
+              controller: c[i],
+              keyboardType:
+                  numbers || labels[i] == 'المبلغ' ? TextInputType.number : TextInputType.text,
+              decoration: InputDecoration(labelText: labels[i]),
+            ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, c.map((e) => e.text.trim()).toList()),
+          child: const Text('حفظ'),
+        ),
+      ],
+    ),
+  );
+}
+
+// مربع اختيار
+Widget box(String text, bool selected, VoidCallback onTap) => Expanded(
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Material(
+          color: selected ? purple : lilac,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              height: 64,
+              child: Center(
+                child: Text(text,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: selected ? Colors.white : Colors.black87)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(url: supabaseUrl, anonKey: supabaseKey);
+  runApp(const App());
+}
+
+class App extends StatelessWidget {
+  const App({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(colorSchemeSeed: purple, scaffoldBackgroundColor: Colors.white),
+        builder: (_, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
+        home: StreamBuilder<AuthState>(
+          stream: supa.auth.onAuthStateChange,
+          builder: (_, __) =>
+              supa.auth.currentSession == null ? const Login() : const Shell(),
+        ),
+      );
+}
+
+class Login extends StatefulWidget {
+  const Login({super.key});
+  @override
+  State<Login> createState() => _LoginState();
+}
+
+class _LoginState extends State<Login> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+  bool busy = false;
+
+  Future<void> signIn() async {
+    setState(() => busy = true);
+    try {
+      await supa.auth
+          .signInWithPassword(email: email.text.trim(), password: password.text);
+    } on AuthException catch (e) {
+      if (mounted) toast(context, 'فشل الدخول: ${e.message}');
+    } catch (_) {
+      if (mounted) toast(context, 'مفيش اتصال بالإنترنت');
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(children: [
+              const Text('Perfume', style: TextStyle(fontSize: 32, color: purple)),
+              const SizedBox(height: 24),
+              TextField(
+                controller: email,
+                keyboardType: TextInputType.emailAddress,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(labelText: 'الإيميل'),
+              ),
+              TextField(
+                controller: password,
+                obscureText: true,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(labelText: 'الباسورد'),
+              ),
+              const SizedBox(height: 24),
+              FilledButton(
+                onPressed: busy ? null : signIn,
+                child: Text(busy ? 'استنى...' : 'دخول'),
+              ),
+            ]),
+          ),
+        ),
+      );
+}
+
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  int tab = 0;
+  bool offline = false;
+  Timer? timer;
+
+  Future<void> refresh() async {
+    var failed = false;
+    try {
+      await reload();
+    } catch (_) {
+      failed = true;
+    }
+    if (mounted) setState(() => offline = failed);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+    timer = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const titles = ['العطور', 'المصاريف', 'الجرد'];
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(offline ? '${titles[tab]} (مفيش اتصال)' : titles[tab]),
+        actions: [
+          IconButton(onPressed: refresh, icon: const Icon(Icons.refresh)),
+          IconButton(
+            onPressed: () {
+              store.value = null;
+              supa.auth.signOut();
+            },
+            icon: const Icon(Icons.logout),
+          ),
+        ],
+      ),
+      body: ValueListenableBuilder(
+        valueListenable: store,
+        builder: (_, value, __) {
+          if (value == null) return const Center(child: CircularProgressIndicator());
+          return const [NamesPage(), MoneyPage(), StockPage()][tab];
+        },
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tab,
+        onDestinationSelected: (i) => setState(() => tab = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.local_florist), label: 'العطور'),
+          NavigationDestination(icon: Icon(Icons.payments), label: 'المصاريف'),
+          NavigationDestination(icon: Icon(Icons.inventory_2), label: 'الجرد'),
+        ],
+      ),
+    );
+  }
+}
+
+// صفحة 1: أسماء العطور
+class NamesPage extends StatefulWidget {
+  const NamesPage({super.key});
+  @override
+  State<NamesPage> createState() => _NamesPageState();
+}
+
+class _NamesPageState extends State<NamesPage> {
+  String query = '';
+
+  Future<void> add() async {
+    final r = await ask(context, 'إضافة عطر', ['اسم العطر']);
+    if (r == null || r[0].isEmpty || !mounted) return;
+    await send(context, () => supa.from('names').upsert({'name': r[0]}));
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shown =
+        perfumes.where((n) => n.toLowerCase().contains(query.toLowerCase())).toList();
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      TextField(
+        onChanged: (v) => setState(() => query = v),
+        decoration:
+            const InputDecoration(hintText: 'ابحث عن عطر', prefixIcon: Icon(Icons.search)),
+      ),
+      const SizedBox(height: 12),
+      for (final n in shown)
+        Card(
+          color: lilac,
+          child: ListTile(
+            title: Text(n, style: const TextStyle(fontSize: 18)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+                context, MaterialPageRoute(builder: (_) => SalePage(n))),
+          ),
+        ),
+      TextButton.icon(
+          onPressed: add, icon: const Icon(Icons.add), label: const Text('إضافة عطر')),
+    ]);
+  }
+}
+
+// صفحة 2: البيع
+class SalePage extends StatefulWidget {
+  final String base;
+  const SalePage(this.base, {super.key});
+  @override
+  State<SalePage> createState() => _SalePageState();
+}
+
+class _SalePageState extends State<SalePage> {
+  int size = 50;
+  bool gift = false;
+  String pay = pays.first;
+  bool busy = false;
+
+  Future<void> setPrice() async {
+    final r = await ask(context, 'سعر $size مل', ['السعر'], numbers: true);
+    if (r == null || !mounted) return;
+    final price = num.tryParse(r[0]);
+    if (price == null || price <= 0) return toast(context, 'السعر غير صحيح');
+    final p = productOf(widget.base, size);
+    await send(
+        context,
+        () => p == null
+            ? supa.from('products').insert({
+                'name': '${widget.base} $size مل',
+                'base': widget.base,
+                'size': size,
+                'price': price,
+              })
+            : supa.from('products').update({'price': price}).eq('id', p['id']));
+  }
+
+  Future<void> sell(Map p) async {
+    setState(() => busy = true);
+    final ok = await send(
+        context,
+        () => supa.rpc('sell', params: {
+              'p_items': [
+                {'id': p['id'], 'qty': 1, 'price': gift ? 0 : p['price']}
+              ],
+              'p_pay': pay,
+            }));
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (ok) {
+      toast(context, 'تم البيع');
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('البيع')),
+        body: ValueListenableBuilder(
+          valueListenable: store,
+          builder: (_, __, ___) {
+            final p = productOf(widget.base, size);
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              Text(widget.base,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 20),
+              Row(children: [
+                for (final s in sizes)
+                  box('$s ml', size == s, () => setState(() => size = s)),
+              ]),
+              Row(children: [box('هدية', gift, () => setState(() => gift = !gift))]),
+              const SizedBox(height: 20),
+              Text(
+                  gift
+                      ? 'هدية: ${money(0)}'
+                      : p == null
+                          ? 'السعر مش متحدد'
+                          : 'السعر: ${money(p['price'])}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 24, color: purple)),
+              TextButton(
+                  onPressed: setPrice,
+                  child: Text(p == null ? 'حدد السعر' : 'تعديل السعر')),
+              const SizedBox(height: 12),
+              Row(children: [
+                for (final m in pays) box(m, pay == m, () => setState(() => pay = m)),
+              ]),
+              const SizedBox(height: 24),
+              FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(60)),
+                onPressed: p == null || busy ? null : () => sell(p),
+                child: Text(busy ? 'استنى...' : 'بيع', style: const TextStyle(fontSize: 22)),
+              ),
+            ]);
+          },
+        ),
+      );
+}
+
+// صفحة 3: المصاريف
+class MoneyPage extends StatelessWidget {
+  const MoneyPage({super.key});
+
+  Future<List<Map<String, dynamic>>> today() {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day).toUtc().toIso8601String();
+    return supa.from('sales').select().gte('created_at', start);
+  }
+
+  Future<void> withdraw(BuildContext context) async {
+    final r = await ask(context, 'سحب فلوس', ['البند', 'المبلغ']);
+    if (r == null || !context.mounted) return;
+    final v = num.tryParse(r[1]);
+    if (r[0].isEmpty || v == null || v <= 0) return toast(context, 'اكمل البيانات');
+    final pay = await showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(title: const Text('السحب من'), children: [
+        for (final m in pays)
+          SimpleDialogOption(onPressed: () => Navigator.pop(c, m), child: Text(m)),
+      ]),
+    );
+    if (pay == null || !context.mounted) return;
+    final ok = await send(
+        context,
+        () => supa.rpc('add_expense', params: {
+              'p_name': r[0],
+              'p_amount': v,
+              'p_by': supa.auth.currentUser?.email ?? '-',
+              'p_pay': pay,
+            }));
+    if (ok && context.mounted) toast(context, 'تم السحب');
+  }
+
+  Widget line(String label, num value, [bool bold = false]) => ListTile(
+        tileColor: lilac,
+        title: Text(label),
+        trailing: Text(money(value),
+            style: TextStyle(fontSize: 18, fontWeight: bold ? FontWeight.bold : null)),
+      );
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: today(),
+        builder: (context, snap) {
+          if (snap.hasError) return const Center(child: Text('مش قادر أجيب المبيعات'));
+          final sales = snap.data;
+          if (sales == null) return const Center(child: CircularProgressIndicator());
+          final ledger = (store.value?['ledger'] ?? []) as List;
+          final day = DateTime.now().toString().substring(0, 10);
+          final out = ledger.where(
+              (e) => e['by'] != '' && '${e['date']}'.startsWith(day));
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            const Text('مبيعات النهارده', style: TextStyle(fontSize: 20)),
+            for (final m in pays) line(m, sum(sales.where((s) => s['pay'] == m))),
+            line('توتال اليوم', sum(sales), true),
+            const SizedBox(height: 16),
+            const Text('الفلوس الموجودة في الخزنة', style: TextStyle(fontSize: 20)),
+            for (final m in pays) line(m, sum(ledger.where((e) => e['pay'] == m))),
+            const SizedBox(height: 16),
+            FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+                onPressed: () => withdraw(context),
+                child: const Text('سحب فلوس')),
+            const SizedBox(height: 16),
+            for (final e in out)
+              ListTile(
+                title: Text('${e['name']}  (${e['pay']})'),
+                subtitle: Text('${e['by']}  |  ${e['date']}'),
+                trailing: Text(money(-e['amount'])),
+              ),
+          ]);
+        },
+      );
+}
+
+// صفحة 4: الجرد
+class StockPage extends StatelessWidget {
+  const StockPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
+        for (final n in perfumes)
+          Card(
+            color: lilac,
+            child: ListTile(
+              title: Text(n, style: const TextStyle(fontSize: 18)),
+              subtitle: Text('الوزن: ${oilOf(n)} جم'),
+              onTap: () => Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => MonthPage(n))),
+            ),
+          ),
+      ]);
+}
+
+// مبيعات الصنف من أول الشهر
+class MonthPage extends StatelessWidget {
+  final String base;
+  const MonthPage(this.base, {super.key});
+
+  Future<List<Map<String, dynamic>>> month() {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month).toUtc().toIso8601String();
+    final ids = [
+      for (final p in products)
+        if (p['base'] == base) p['id'] as int
+    ];
+    return supa
+        .from('sales')
+        .select()
+        .inFilter('product_id', ids)
+        .gte('created_at', start)
+        .order('created_at', ascending: false);
+  }
+
+  Future<void> addOil(BuildContext context) async {
+    final r = await ask(context, 'إضافة زيت', ['الجرامات'], numbers: true);
+    if (r == null || !context.mounted) return;
+    final g = num.tryParse(r[0]);
+    if (g == null || g <= 0) return toast(context, 'الوزن غير صحيح');
+    await send(context,
+        () => supa.rpc('add_oil', params: {'p_base': base, 'p_grams': g}));
+  }
+
+  Future<void> cancel(BuildContext context, Map s) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(content: const Text('إلغاء البيعة؟'), actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('أيوه')),
+      ]),
+    );
+    if (yes != true || !context.mounted) return;
+    await send(context, () => supa.rpc('cancel_sale', params: {'p_id': s['id']}));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(base)),
+        body: ValueListenableBuilder(
+          valueListenable: store,
+          builder: (_, __, ___) => FutureBuilder(
+            future: month(),
+            builder: (context, snap) {
+              if (snap.hasError) return const Center(child: Text('مش قادر أجيب المبيعات'));
+              final sales = snap.data;
+              if (sales == null) return const Center(child: CircularProgressIndicator());
+              final count = sales.fold<num>(0, (a, s) => a + s['qty']);
+              final grams = sales.fold<num>(0, (a, s) => a + s['grams']);
+              return ListView(padding: const EdgeInsets.all(16), children: [
+                Text('الوزن المتبقي: ${oilOf(base)} جم',
+                    style: const TextStyle(fontSize: 20)),
+                TextButton(
+                    onPressed: () => addOil(context), child: const Text('إضافة زيت')),
+                Text('من أول الشهر: $count عبوة  |  $grams جم  |  ${money(sum(sales))}',
+                    style: const TextStyle(fontSize: 16, color: purple)),
+                const Divider(),
+                if (sales.isEmpty) const Text('مفيش مبيعات الشهر ده'),
+                for (final s in sales)
+                  ListTile(
+                    title: Text(
+                        '${s['name']}${s['amount'] == 0 ? ' (هدية)' : ''}'),
+                    subtitle: Text('${when(s['created_at'])}  |  ${s['pay']}'),
+                    trailing: Text(money(s['amount'])),
+                    onLongPress: () => cancel(context, s),
+                  ),
+              ]);
+            },
+          ),
+        ),
+      );
+}
