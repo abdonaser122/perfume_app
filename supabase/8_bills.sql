@@ -73,3 +73,6 @@ begin
   perform cancel_bill(p_bill);
   perform sell(p_items, p_pay, 0, p_bill);
 end $$;
+
+-- صلاحية استخدام عداد أرقام الفواتير للمستخدمين (بدونها البيع بيفشل)
+grant usage, select on sequence bill_seq to authenticated;
