@@ -32,13 +32,11 @@ const invIcons = <String, IconData>{
 };
 const pickIcons = ['drop', 'bottle', 'box', 'flower', 'spa', 'star'];
 
-const invColors = [
-  0xFF6A2FC8, 0xFF6A2FC8, 0xFF1565C0, 0xFF00838F, 0xFF9D71E8, 0xFF9E9D24,
-  0xFF6A2FC8, 0xFFE65100, 0xFFC62828, 0xFFAD1457, 0xFF6D4C41, 0xFF37474F,
-];
-const pickColors = [
-  0xFF6A2FC8, 0xFF6A2FC8, 0xFF1565C0, 0xFF00838F, 0xFF9D71E8, 0xFF9E9D24, 0xFF6A2FC8,
-];
+// كل الألوان من نفس عيلة البنفسجي
+const pickColors = [0xFF6A2FC8, 0xFF25134D, 0xFF9D71E8, 0xFF4A1F99, 0xFF8246DD];
+
+// لون قديم متسجل من برة العيلة بيتعرض بالبنفسجي الأساسي
+int brandColor(int c) => pickColors.contains(c) ? c : 0xFF6A2FC8;
 
 class InvStyle {
   final String name;
@@ -46,7 +44,7 @@ class InvStyle {
   final String icon;
   const InvStyle(this.name, this.color, this.icon);
   IconData get data => invIcons[icon] ?? Icons.category;
-  Color get tint => Color(color);
+  Color get tint => Color(brandColor(color));
 }
 
 const tabIds = ['oil', 'bottle', 'custom'];
@@ -184,7 +182,7 @@ class _StockPageState extends State<StockPage> {
           child: Container(
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-                color: const Color(0xFFF2E9FF), borderRadius: BorderRadius.circular(20)),
+                color: lilac, borderRadius: BorderRadius.circular(20)),
             child: Row(children: [
               for (var i = 0; i < periodNames.length; i++)
                 Expanded(
@@ -230,7 +228,8 @@ class _StockPageState extends State<StockPage> {
             duration: const Duration(milliseconds: 200),
             padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
             decoration: BoxDecoration(
-                color: selected ? s.tint : s.tint.withAlpha(24),
+                color: selected ? s.tint : Colors.white,
+                border: Border.all(color: selected ? s.tint : hairline),
                 borderRadius: BorderRadius.circular(24)),
             child: Column(children: [
               // الأيقونة بتفتح صفحة التاب على طول
@@ -238,7 +237,7 @@ class _StockPageState extends State<StockPage> {
                 onTap: () => openTab(id),
                 child: CircleAvatar(
                   radius: 28,
-                  backgroundColor: Colors.white,
+                  backgroundColor: selected ? Colors.white : lilac,
                   child: Icon(s.data, size: 30, color: s.tint),
                 ),
               ),
@@ -255,8 +254,6 @@ class _StockPageState extends State<StockPage> {
   }
 
   Widget line(String text, String value, Color color, {VoidCallback? onTap}) => Card(
-        elevation: 0,
-        color: color.withAlpha(18),
         child: ListTile(
           onTap: onTap,
           title: Text(text, style: cairo(15, FontWeight.w600)),
@@ -268,8 +265,6 @@ class _StockPageState extends State<StockPage> {
   Widget bottleRow(int size, num sold, num remaining) {
     final tint = tabStyle('bottle').tint;
     return Card(
-      elevation: 0,
-      color: tint.withAlpha(18),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(children: [
@@ -407,7 +402,7 @@ class _OilsPageState extends State<OilsPage> {
 
   Widget card(String n) {
     final row = itemRow('oil', n);
-    final tint = Color(row?['color'] ?? tabStyle('oil').color);
+    final tint = Color(brandColor(row?['color'] ?? tabStyle('oil').color));
     final num grams = oilOf(n);
     final price = firstPrice(n);
     final low = grams < 100;
@@ -471,7 +466,6 @@ class _OilsPageState extends State<OilsPage> {
           final shown =
               perfumes.where((n) => n.toLowerCase().contains(query.toLowerCase())).toList();
           return Scaffold(
-            backgroundColor: const Color(0xFFF6F3FC),
             appBar: pageBar(context, s.name),
             body: CustomScrollView(slivers: [
               SliverPadding(
@@ -598,7 +592,7 @@ class _OilInfoDialogState extends State<OilInfoDialog> {
                 labelText: 'اسم الزيت',
                 labelStyle: cairo(14, FontWeight.w600, Colors.black54),
                 filled: true,
-                fillColor: const Color(0xFFF6F3FC),
+                fillColor: pageBg,
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
               ),
@@ -665,12 +659,10 @@ class ItemsPage extends StatelessWidget {
                     child: Center(child: Text('لسه مفيش حاجة', style: cairo(15)))),
               for (final r in items)
                 Card(
-                  elevation: 0,
-                  color: Color(r['color']).withAlpha(24),
                   child: ListTile(
                     onTap: () => editSheet(context, tab: tab, item: r['name']),
                     leading: CircleAvatar(
-                      backgroundColor: Color(r['color']),
+                      backgroundColor: Color(brandColor(r['color'])),
                       child: Icon(invIcons[r['icon']] ?? Icons.category, color: Colors.white),
                     ),
                     title: Text(r['name'], style: cairo(15, FontWeight.w800)),
@@ -751,7 +743,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
   Widget tabBar() => Container(
         padding: const EdgeInsets.all(5),
         decoration: BoxDecoration(
-            color: const Color(0xFFF4F1F8), borderRadius: BorderRadius.circular(20)),
+            color: lilac, borderRadius: BorderRadius.circular(20)),
         child: Row(children: [
           for (var i = 0; i < 4; i++)
             Expanded(
@@ -788,7 +780,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: Color(0xFFECE6F3))),
+            side: const BorderSide(color: hairline)),
         child: InkWell(
           onTap: onTap,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -983,7 +975,7 @@ class _EditSheetState extends State<EditSheet> {
 
   late final Map? row = widget.item == null ? null : itemRow(widget.tab, widget.item!);
   late final style = tabStyle(widget.tab);
-  late int color = row?['color'] ?? style.color;
+  late int color = brandColor(row?['color'] ?? style.color);
   late String icon = row?['icon'] ?? style.icon;
   late final name = TextEditingController(text: isTab ? style.name : widget.item ?? '');
   late final price =
@@ -1096,7 +1088,7 @@ class _EditSheetState extends State<EditSheet> {
   InputDecoration field(String label) => InputDecoration(
         labelText: label,
         filled: true,
-        fillColor: const Color(0xFFF6F3FC),
+        fillColor: pageBg,
         border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
       );

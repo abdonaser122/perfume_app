@@ -17,6 +17,13 @@ import 'sales.dart';
 
 const purple = Color(0xFF6A2FC8);
 const lilac = Color(0xFFF2E9FF);
+// لوحة الألوان: بنفسجي واحد بدرجاته، ومعاه محايدات هادية
+const purpleDark = Color(0xFF25134D);
+const purpleLight = Color(0xFF9D71E8);
+const pageBg = Color(0xFFF8F6FC);
+const hairline = Color(0xFFEAE4F4);
+const ink = Color(0xFF1E1630);
+const muted = Color(0xFF6F6882);
 const pays = ['كاش', 'فيزا', 'فودافون كاش'];
 const sizes = [50, 100, 200];
 const payIcons = {
@@ -321,8 +328,10 @@ Widget box(String text, bool selected, VoidCallback onTap, {String? pay}) => Exp
       child: Padding(
         padding: const EdgeInsets.all(4),
         child: Material(
-          color: selected ? purple : lilac,
-          borderRadius: BorderRadius.circular(14),
+          color: selected ? purple : Colors.white,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: selected ? purple : hairline)),
           child: InkWell(
             onTap: onTap,
             child: SizedBox(
@@ -347,6 +356,66 @@ Future<void> main() async {
   runApp(const App());
 }
 
+// شكل البرنامج كله من مكان واحد
+ThemeData appTheme() {
+  final scheme = ColorScheme.fromSeed(seedColor: purple).copyWith(
+    primary: purple,
+    onPrimary: Colors.white,
+    primaryContainer: lilac,
+    onPrimaryContainer: purpleDark,
+    secondary: purpleLight,
+    secondaryContainer: lilac,
+    onSecondaryContainer: purpleDark,
+    surface: Colors.white,
+    onSurface: ink,
+    onSurfaceVariant: muted,
+    surfaceTint: Colors.transparent,
+    surfaceContainerLowest: Colors.white,
+    surfaceContainerLow: Colors.white,
+    surfaceContainer: Colors.white,
+    surfaceContainerHigh: Colors.white,
+    surfaceContainerHighest: lilac,
+    outline: const Color(0xFFCFC5E3),
+    outlineVariant: hairline,
+  );
+  OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: c, width: w));
+  final rounded = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
+  final big = RoundedRectangleBorder(borderRadius: BorderRadius.circular(24));
+  return ThemeData(
+    colorScheme: scheme,
+    textTheme: GoogleFonts.cairoTextTheme().apply(bodyColor: ink, displayColor: ink),
+    scaffoldBackgroundColor: pageBg,
+    dividerTheme: const DividerThemeData(color: hairline),
+    appBarTheme: const AppBarTheme(
+        backgroundColor: pageBg, surfaceTintColor: Colors.transparent, centerTitle: true),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18), side: const BorderSide(color: hairline)),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Colors.white,
+      prefixIconColor: purple,
+      border: border(hairline),
+      enabledBorder: border(hairline),
+      focusedBorder: border(purple, 1.6),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(minimumSize: const Size(64, 46), shape: rounded)),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(shape: rounded)),
+    dialogTheme: DialogThemeData(backgroundColor: Colors.white, shape: big),
+    bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Colors.white, surfaceTintColor: Colors.transparent),
+    snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating, backgroundColor: purpleDark, shape: rounded),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(color: purple),
+  );
+}
+
 class App extends StatelessWidget {
   const App({super.key});
   @override
@@ -355,18 +424,7 @@ class App extends StatelessWidget {
         locale: const Locale('ar', 'EG'),
         supportedLocales: const [Locale('ar', 'EG')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        theme: ThemeData(
-          colorSchemeSeed: purple,
-          textTheme: GoogleFonts.cairoTextTheme(),
-          scaffoldBackgroundColor: Colors.white,
-          appBarTheme: const AppBarTheme(
-              backgroundColor: Colors.white,
-              surfaceTintColor: Colors.white,
-              centerTitle: true),
-          filledButtonTheme: FilledButtonThemeData(
-              style: FilledButton.styleFrom(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)))),
-        ),
+        theme: appTheme(),
         builder: (_, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
         home: StreamBuilder<AuthState>(
           stream: supa.auth.onAuthStateChange,
@@ -412,7 +470,7 @@ class _LoginState extends State<Login> {
         prefixIcon: Icon(icon, color: const Color(0xFF6A2FC8)),
         suffixIcon: suffix,
         filled: true,
-        fillColor: const Color(0xFFF6F5FC),
+        fillColor: pageBg,
         border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
       );
@@ -538,9 +596,10 @@ class PageHeader extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(26),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: hairline),
             boxShadow: const [
-              BoxShadow(color: Color(0x14000000), blurRadius: 14, offset: Offset(0, 4))
+              BoxShadow(color: Color(0x106A2FC8), blurRadius: 16, offset: Offset(0, 6))
             ],
           ),
           child: Row(children: [
@@ -1115,7 +1174,6 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final String? avatar = meta['avatar'];
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F3FC),
       appBar: pageBar(context, 'الإعدادات', busy: busy),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Card(
@@ -1337,7 +1395,7 @@ class _NamesPageState extends State<NamesPage> {
       color: Colors.white,
       shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFFE4D6F8))),
+          side: const BorderSide(color: hairline)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () =>
@@ -1459,7 +1517,7 @@ class _NamesPageState extends State<NamesPage> {
         .toList();
     final best = bestSellers(shown);
     return ColoredBox(
-      color: Colors.white,
+      color: pageBg,
       child: CustomScrollView(slivers: [
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -1470,11 +1528,7 @@ class _NamesPageState extends State<NamesPage> {
               decoration: InputDecoration(
                 hintText: 'ابحث عن عطر أو ماركة',
                 prefixIcon: const Icon(Icons.search),
-                filled: true,
-                fillColor: const Color(0xFFF2E9FF),
                 contentPadding: EdgeInsets.zero,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
               ),
             ),
             const SizedBox(height: 12),
@@ -1886,7 +1940,9 @@ class _SalePageState extends State<SalePage> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                    color: const Color(0xFFF4F3F6), borderRadius: BorderRadius.circular(16)),
+                    color: Colors.white,
+                    border: Border.all(color: hairline),
+                    borderRadius: BorderRadius.circular(16)),
                 child: Row(children: [
                   const Icon(Icons.lock_outline, color: Colors.black45),
                   const Spacer(),
@@ -1975,8 +2031,6 @@ Widget moveTile(Map e) {
   final color = v < 0 ? minus : plus;
   final time = '${e['date']}'.substring(11);
   return Card(
-    elevation: 0,
-    color: color.withAlpha(18),
     child: ListTile(
       leading: Icon(v < 0 ? Icons.remove_circle : Icons.add_circle, color: color),
       title: Text('${e['name']}'),
@@ -2048,7 +2102,7 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
         labelStyle: cairo(14, FontWeight.w600, Colors.black54),
         prefixIcon: Icon(icon, color: purple),
         filled: true,
-        fillColor: const Color(0xFFF6F3FC),
+        fillColor: pageBg,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
@@ -2064,13 +2118,13 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
         decoration: BoxDecoration(
-            color: selected ? tint : const Color(0xFFF6F3FC),
+            color: selected ? purple : Colors.white,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: selected ? tint : Colors.transparent, width: 2)),
+            border: Border.all(color: selected ? purple : hairline, width: 1.5)),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           CircleAvatar(
             radius: 18,
-            backgroundColor: selected ? Colors.white : Colors.white,
+            backgroundColor: selected ? Colors.white : lilac,
             child: payIcon(m, tint),
           ),
           const SizedBox(height: 6),
@@ -2121,7 +2175,10 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
                       textAlign: TextAlign.center,
                       style: cairo(38, FontWeight.w900, minus),
                       decoration: InputDecoration(
+                        filled: false,
                         border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
                         hintText: '0',
                         hintStyle: cairo(38, FontWeight.w900, minus.withAlpha(90)),
                       ),

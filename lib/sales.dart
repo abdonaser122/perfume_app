@@ -67,7 +67,7 @@ class _SalesPageState extends State<SalesPage> {
           child: Container(
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-                color: const Color(0xFFF4F1F8), borderRadius: BorderRadius.circular(20)),
+                color: lilac, borderRadius: BorderRadius.circular(20)),
             child: Row(children: [
               for (var i = 0; i < periodNames.length; i++)
                 Expanded(
@@ -155,7 +155,7 @@ class _SalesPageState extends State<SalesPage> {
       color: Colors.white,
       shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFFECE6F3))),
+          side: const BorderSide(color: hairline)),
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -269,7 +269,7 @@ class _BillPageState extends State<BillPage> {
           color: Colors.white,
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              side: const BorderSide(color: Color(0xFFECE6F3))),
+              side: const BorderSide(color: hairline)),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
             child: Column(children: [
@@ -383,7 +383,7 @@ class _EditBillSheetState extends State<EditBillSheet> {
         labelText: label,
         labelStyle: cairo(13, FontWeight.w600, Colors.black54),
         filled: true,
-        fillColor: const Color(0xFFF6F3FA),
+        fillColor: pageBg,
         border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
       );
