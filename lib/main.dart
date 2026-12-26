@@ -1108,7 +1108,7 @@ class _NamesPageState extends State<NamesPage> {
             customBorder: const CircleBorder(),
             onTap: onTap,
             child: Padding(
-                padding: const EdgeInsets.all(7), child: Icon(icon, size: 18, color: wine)),
+                padding: const EdgeInsets.all(7), child: Icon(icon, size: 18, color: purple)),
           ),
         );
 
@@ -1160,19 +1160,66 @@ class _NamesPageState extends State<NamesPage> {
     );
   }
 
-  Widget chip(String label) => Padding(
-        padding: const EdgeInsetsDirectional.only(end: 8),
-        child: ChoiceChip(
-          label: Text(label),
-          selected: filter == label,
-          showCheckmark: false,
-          selectedColor: wine,
-          backgroundColor: Colors.white,
-          shape: const StadiumBorder(),
-          side: BorderSide.none,
-          labelStyle: TextStyle(color: filter == label ? Colors.white : Colors.black87),
-          onSelected: (_) => setState(() => filter = label),
-        ),
+  static const purple = Color(0xFF5B2A91);
+  static const lilac = Color(0xFFEFE6FA);
+  static const night = Color(0xFF24123F);
+
+  Widget circle(String label, IconData icon) => InkWell(
+        onTap: () => setState(() => filter = label),
+        child: Column(children: [
+          CircleAvatar(
+            radius: 30,
+            backgroundColor: filter == label ? purple : lilac,
+            child: Icon(icon, color: filter == label ? Colors.white : night),
+          ),
+          const SizedBox(height: 6),
+          Text(label),
+        ]),
+      );
+
+  Widget heading(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(0, 18, 0, 10),
+        child: Text(text, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      );
+
+  // الأكثر مبيعاً حسب مبيعات الفترة الحالية
+  List<String> bestSellers(List<String> names) {
+    final count = <String, num>{};
+    for (final x in store.value?['sales'] ?? []) {
+      final base = '${x['name']}'.replaceFirst(RegExp(r' \d+ مل$'), '');
+      count[base] = (count[base] ?? 0) + (x['qty'] ?? 1);
+    }
+    final list = [...names]..sort((a, b) => (count[b] ?? 0).compareTo(count[a] ?? 0));
+    return list.take(8).toList();
+  }
+
+  Widget banner(String n) => Container(
+        height: 180,
+        padding: const EdgeInsetsDirectional.fromSTEB(18, 16, 8, 16),
+        decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [lilac, Color(0xFFD9C4F2)]),
+            borderRadius: BorderRadius.circular(22)),
+        child: Row(children: [
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('وصل حديثاً', style: TextStyle(color: purple)),
+                const Text('عطور أنيقة\nلكل مزاج',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: night),
+                  onPressed: () => Navigator.push(
+                      context, MaterialPageRoute(builder: (_) => SalePage(n))),
+                  child: const Text('تسوق الآن'),
+                ),
+              ]),
+            ),
+          ),
+          SizedBox(width: 120, child: CustomPaint(size: Size.infinite, painter: NameBottle(n))),
+        ]),
       );
 
   @override
@@ -1182,31 +1229,53 @@ class _NamesPageState extends State<NamesPage> {
             n.toLowerCase().contains(query.toLowerCase()) &&
             (filter == 'الكل' || (filter == 'المفضلة' ? favOf(n) : catOf(n) == filter)))
         .toList();
+    final best = bestSellers(shown);
     return ColoredBox(
-      color: cream,
+      color: Colors.white,
       child: CustomScrollView(slivers: [
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           sliver: SliverList.list(children: [
+            const Text('PERFUME\nSTORE',
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                    fontSize: 34, height: 1.05, fontWeight: FontWeight.w900, color: purple)),
+            const Text('اكتشف عطرك المميز', style: TextStyle(color: Colors.black54)),
+            const SizedBox(height: 12),
             TextField(
               onChanged: (v) => setState(() => query = v),
               decoration: InputDecoration(
                 hintText: 'ابحث عن عطر أو ماركة',
                 prefixIcon: const Icon(Icons.search),
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: const Color(0xFFF6F1FB),
                 contentPadding: EdgeInsets.zero,
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
               ),
             ),
             const SizedBox(height: 12),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: [
-              for (final c in ['الكل', 'حريمي', 'رجالي']) chip(c)
-              ]),
-            ),
+            if (best.isNotEmpty) banner(best.first),
+            heading('الأقسام'),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+              circle('الكل', Icons.grid_view_outlined),
+              circle('حريمي', Icons.woman_outlined),
+              circle('رجالي', Icons.man_outlined),
+            ]),
+            if (best.isNotEmpty) ...[
+              heading('الأكثر مبيعاً'),
+              SizedBox(
+                height: 200,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: best.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  itemBuilder: (_, i) => SizedBox(width: 140, child: card(best[i])),
+                ),
+              ),
+              heading('كل العطور'),
+            ],
           ]),
         ),
         if (shown.isEmpty)
@@ -1228,8 +1297,8 @@ class _NamesPageState extends State<NamesPage> {
         SliverToBoxAdapter(
           child: TextButton.icon(
               onPressed: add,
-              icon: const Icon(Icons.add, color: wine),
-              label: const Text('إضافة عطر', style: TextStyle(color: wine))),
+              icon: const Icon(Icons.add, color: purple),
+              label: const Text('إضافة عطر', style: TextStyle(color: purple))),
         ),
       ]),
     );
