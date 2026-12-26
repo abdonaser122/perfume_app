@@ -724,20 +724,99 @@ class _PurchasesPageState extends State<PurchasesPage> {
     }
   }
 
+  int tab = 0;
+
   Widget section(String title) => Padding(
         padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
         child: Text(title, style: cairo(18, FontWeight.w800)),
       );
 
-  Widget tile(String title, String trailing, Color color, VoidCallback onTap) => Card(
+  // شريط التقسيم: زيوت / أزايز / أصناف
+  Widget tabBar() => Container(
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+            color: const Color(0xFFF4F1F8), borderRadius: BorderRadius.circular(20)),
+        child: Row(children: [
+          for (var i = 0; i < 3; i++)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => tab = i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                      color: tab == i ? purple : Colors.transparent,
+                      borderRadius: BorderRadius.circular(16)),
+                  child: Text(const ['الزيوت', 'الأزايز', 'الأصناف'][i],
+                      textAlign: TextAlign.center,
+                      style: cairo(14, FontWeight.w700,
+                          tab == i ? Colors.white : Colors.black54)),
+                ),
+              ),
+            ),
+        ]),
+      );
+
+  // كارت زي كروت المتجر: صورة أو أيقونة فوق، والاسم والرصيد تحت، وزرار + لما تضغط تضيف كمية
+  Widget gridCard({
+    required String title,
+    required String sub,
+    required Color color,
+    required Widget child,
+    required VoidCallback onTap,
+  }) =>
+      Card(
         elevation: 0,
-        color: color.withAlpha(18),
-        child: ListTile(
+        color: Colors.white,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFECE6F3))),
+        child: InkWell(
           onTap: onTap,
-          leading: Icon(Icons.add_circle_outline, color: color),
-          title: Text(title, style: cairo(15, FontWeight.w700)),
-          trailing: Text(trailing, style: cairo(15, FontWeight.w800, color)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(
+              child: Container(
+                color: color.withAlpha(18),
+                padding: const EdgeInsets.all(12),
+                child: child,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 8, 10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: cairo(14, FontWeight.w800)),
+                Row(children: [
+                  Expanded(
+                      child: Text(sub,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: cairo(12, FontWeight.w700, color))),
+                  Icon(Icons.add_circle, color: color, size: 24),
+                ]),
+              ]),
+            ),
+          ]),
         ),
+      );
+
+  Widget grid(List<Widget> cards) => GridView.count(
+        crossAxisCount: 2,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 0.74,
+        children: cards,
+      );
+
+  Widget empty(String text) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Center(child: Text(text, style: cairo(14))),
       );
 
   @override
@@ -753,25 +832,48 @@ class _PurchasesPageState extends State<PurchasesPage> {
             final oilTint = tabStyle('oil').tint;
             final bottleTint = tabStyle('bottle').tint;
             final customTint = tabStyle('custom').tint;
+
+            final Widget content = switch (tab) {
+              0 => oilNames.isEmpty
+                  ? empty('مفيش زيوت')
+                  : grid([
+                      for (final n in oilNames)
+                        gridCard(
+                          title: n,
+                          sub: '${trim(oilOf(n))} جم',
+                          color: oilTint,
+                          child: perfumePhoto(n),
+                          onTap: () => add('oil', n, 'الكمية بالجرام'),
+                        ),
+                    ]),
+              1 => grid([
+                  for (final size in sizes)
+                    gridCard(
+                      title: '$size مل',
+                      sub: '${trim((itemRow('bottle', '$size مل')?['qty'] ?? 0) as num)} باقي',
+                      color: bottleTint,
+                      child: Icon(Icons.local_drink_outlined, size: 72, color: bottleTint),
+                      onTap: () => add('bottle', '$size مل', 'عدد الأزايز'),
+                    ),
+                ]),
+              _ => customs.isEmpty
+                  ? empty('مفيش أصناف، ضيفها من تاب إضافات في المخزون')
+                  : grid([
+                      for (final r in customs)
+                        gridCard(
+                          title: '${r['name']}',
+                          sub: '${trim(r['qty'])} متاح',
+                          color: customTint,
+                          child: Icon(Icons.inventory_2_outlined, size: 64, color: customTint),
+                          onTap: () => add('custom', '${r['name']}', 'العدد'),
+                        ),
+                    ]),
+            };
+
             return ListView(padding: const EdgeInsets.all(16), children: [
-              section('الزيوت'),
-              if (oilNames.isEmpty) Text('مفيش زيوت', style: cairo(14)),
-              for (final n in oilNames)
-                tile(n, '${trim(oilOf(n))} جم', oilTint,
-                    () => add('oil', n, 'الكمية بالجرام')),
-              section('الأزايز'),
-              for (final size in sizes)
-                tile(
-                    '$size مل',
-                    '${trim((itemRow('bottle', '$size مل')?['qty'] ?? 0) as num)} باقي',
-                    bottleTint,
-                    () => add('bottle', '$size مل', 'عدد الأزايز')),
-              section('الأصناف'),
-              if (customs.isEmpty)
-                Text('مفيش أصناف، ضيفها من تاب إضافات في المخزون', style: cairo(14)),
-              for (final r in customs)
-                tile('${r['name']}', trim(r['qty']), customTint,
-                    () => add('custom', '${r['name']}', 'العدد')),
+              tabBar(),
+              const SizedBox(height: 14),
+              content,
               section('آخر الإضافات'),
               FutureBuilder(
                 future: log(),
