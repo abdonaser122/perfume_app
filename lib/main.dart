@@ -17,6 +17,7 @@ import 'inventory.dart';
 import 'report.dart';
 import 'sales.dart';
 import 'store_items.dart';
+import 'attendance.dart';
 
 const purple = Color(0xFF6A2FC8);
 const lilac = Color(0xFFF2E9FF);
@@ -1019,6 +1020,7 @@ class _SideMenuState extends State<SideMenu> {
               tabItem(Icons.inventory_2_outlined, 'المخزون', 1),
               item(Icons.shopping_cart_outlined, 'المشتريات', () => open(const PurchasesPage())),
               item(Icons.receipt_long_outlined, 'المبيعات', () => open(const SalesPage())),
+              item(Icons.how_to_reg_outlined, 'الحضور', () => open(const AttendancePage())),
               item(Icons.assessment_outlined, 'التقرير الشامل', () => open(const ReportPage())),
               const Divider(color: Colors.white24),
               item(Icons.notifications_outlined, 'التنبيهات', () => open(const AlertsPage()),
