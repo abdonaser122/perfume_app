@@ -293,10 +293,10 @@ class _LoginState extends State<Login> {
                             )),
                       ),
                       const SizedBox(height: 22),
-                      InkWell(
+                      // Container مش Ink: الـ Ink بيترسم تحت المربع الأبيض فبيختفي
+                      GestureDetector(
                         onTap: busy ? null : signIn,
-                        borderRadius: BorderRadius.circular(18),
-                        child: Ink(
+                        child: Container(
                           height: 60,
                           decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(18),
