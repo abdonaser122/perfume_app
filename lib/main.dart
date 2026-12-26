@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -296,6 +297,9 @@ class App extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
+        locale: const Locale('ar', 'EG'),
+        supportedLocales: const [Locale('ar', 'EG')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: ThemeData(
           colorSchemeSeed: purple,
           scaffoldBackgroundColor: Colors.white,
@@ -1591,30 +1595,80 @@ class _SalePageState extends State<SalePage> {
 }
 
 // صفحة 3: المصاريف
-class MoneyPage extends StatelessWidget {
+const payImages = {
+  'كاش': 'assets/cash.png',
+  'فيزا': 'assets/visa.png',
+  'فودافون كاش': 'assets/vodafone.png',
+};
+const months = [
+  'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+  'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
+];
+const plus = Color(0xFF1B8A4B);
+const minus = Color(0xFFC62828);
+
+String dayKey(DateTime d) => d.toString().substring(0, 10);
+
+// كل حركات الخزنة من يوم لحد يوم (الأحدث الأول)
+List<Map> moves(String from, String to) {
+  final list = <Map>[
+    for (final e in (store.value?['ledger'] ?? []) as List)
+      if ('${e['date']}'.substring(0, 10).compareTo(from) >= 0 &&
+          '${e['date']}'.substring(0, 10).compareTo(to) <= 0)
+        e as Map
+  ];
+  return list.reversed.toList();
+}
+
+// مصروف متسجل باسم موظف، أو إلغاء لمصروف
+bool isExpense(Map e) =>
+    e['by'] != '' || ('${e['name']}'.startsWith('إلغاء ') && e['amount'] > 0);
+
+String signed(num v) => '${v > 0 ? '+' : v < 0 ? '−' : ''}${money(v.abs())}';
+
+Widget moveTile(Map e) {
+  final num v = e['amount'];
+  final color = v < 0 ? minus : plus;
+  final time = '${e['date']}'.substring(11);
+  return Card(
+    elevation: 0,
+    color: color.withAlpha(18),
+    child: ListTile(
+      leading: Icon(v < 0 ? Icons.remove_circle : Icons.add_circle, color: color),
+      title: Text('${e['name']}'),
+      subtitle: Text(
+          e['by'] == '' ? '$time · ${e['pay']}' : '$time · ${e['pay']} · ${e['by']}'),
+      trailing: Text(signed(v),
+          style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.bold)),
+    ),
+  );
+}
+
+class MoneyPage extends StatefulWidget {
   const MoneyPage({super.key});
+  @override
+  State<MoneyPage> createState() => _MoneyPageState();
+}
 
-  Future<List<Map<String, dynamic>>> today() {
-    final now = DateTime.now();
-    final start = DateTime(now.year, now.month, now.day).toUtc().toIso8601String();
-    return supa.from('sales').select().gte('created_at', start);
-  }
+class _MoneyPageState extends State<MoneyPage> {
+  DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
+  DateTimeRange? range; // فلتر من يوم لحد يوم
 
-  Future<void> withdraw(BuildContext context) async {
-    final r = await ask(context, 'سحب فلوس', ['البند', 'المبلغ']);
-    if (r == null || !context.mounted) return;
+  Future<void> withdraw() async {
+    final r = await ask(context, 'مصروف جديد', ['البند', 'المبلغ']);
+    if (r == null || !mounted) return;
     final v = num.tryParse(r[1]);
     if (r[0].isEmpty || v == null || v <= 0) return toast(context, 'اكمل البيانات');
     final pay = await showDialog<String>(
       context: context,
-      builder: (c) => SimpleDialog(title: const Text('السحب من'), children: [
+      builder: (c) => SimpleDialog(title: const Text('الدفع من'), children: [
         for (final m in pays)
           SimpleDialogOption(
               onPressed: () => Navigator.pop(c, m),
               child: Row(children: [payIcon(m), const SizedBox(width: 12), Text(m)])),
       ]),
     );
-    if (pay == null || !context.mounted) return;
+    if (pay == null || !mounted) return;
     final ok = await send(
         context,
         () => supa.rpc('add_expense', params: {
@@ -1623,49 +1677,216 @@ class MoneyPage extends StatelessWidget {
               'p_by': supa.auth.currentUser?.email ?? '-',
               'p_pay': pay,
             }));
-    if (ok && context.mounted) toast(context, 'تم السحب');
+    if (ok && mounted) toast(context, 'تم تسجيل المصروف');
   }
 
-  Widget line(String label, num value, [bool bold = false]) => ListTile(
-        tileColor: lilac,
-        leading: payIcons.containsKey(label) ? payIcon(label) : null,
-        title: Text(label),
-        trailing: Text(money(value),
-            style: TextStyle(fontSize: 18, fontWeight: bold ? FontWeight.bold : null)),
+  Future<void> pickRange() async {
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now(),
+      initialDateRange: range,
+      helpText: 'من يوم لحد يوم',
+    );
+    if (r != null && mounted) setState(() => range = r);
+  }
+
+  Widget figure(String label, num value, [Color color = Colors.white]) => Expanded(
+        child: Column(children: [
+          Text(label, style: const TextStyle(color: Colors.white70)),
+          FittedBox(
+              child: Text(money(value),
+                  style: TextStyle(
+                      color: color, fontSize: 18, fontWeight: FontWeight.bold))),
+        ]),
+      );
+
+  Widget summary(num sales, num spent) {
+    final r = range;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          gradient: const LinearGradient(colors: [Color(0xFF6D4AE8), Color(0xFF4A2FD0)])),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          IconButton(
+              onPressed: r != null
+                  ? null
+                  : () => setState(() => month = DateTime(month.year, month.month - 1)),
+              icon: const Icon(Icons.arrow_back_ios, size: 18),
+              color: Colors.white),
+          Expanded(
+            child: Text(
+                r == null
+                    ? '${months[month.month - 1]} ${month.year}'
+                    : '${dayKey(r.start)}  ←  ${dayKey(r.end)}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 17)),
+          ),
+          IconButton(
+              onPressed: r != null
+                  ? null
+                  : () => setState(() => month = DateTime(month.year, month.month + 1)),
+              icon: const Icon(Icons.arrow_forward_ios, size: 18),
+              color: Colors.white),
+        ]),
+        const Text('إجمالي المصاريف', style: TextStyle(color: Colors.white70)),
+        Text(money(spent),
+            style: const TextStyle(
+                color: Colors.white, fontSize: 36, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+              color: Colors.white.withAlpha(28), borderRadius: BorderRadius.circular(18)),
+          child: Row(children: [
+            figure('المبيعات', sales),
+            const Text('−', style: TextStyle(color: Colors.white, fontSize: 20)),
+            figure('المصاريف', spent),
+            const Text('=', style: TextStyle(color: Colors.white, fontSize: 20)),
+            figure('الصافي', sales - spent, const Color(0xFF8CF0B4)),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white, foregroundColor: const Color(0xFF4A2FD0)),
+                onPressed: withdraw,
+                icon: const Icon(Icons.add),
+                label: const Text('مصروف')),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.white.withAlpha(45)),
+                onPressed: range == null ? pickRange : () => setState(() => range = null),
+                icon: Icon(range == null ? Icons.filter_alt_outlined : Icons.close),
+                label: Text(range == null ? 'فلتر' : 'إلغاء الفلتر')),
+          ),
+        ]),
+      ]),
+    );
+  }
+
+  Widget method(String m, num total) => Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => Navigator.push(context,
+              MaterialPageRoute(builder: (_) => PayPage(m, range: range))),
+          child: Column(children: [
+            Container(
+              width: 82,
+              height: 82,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: lilac, width: 2)),
+              child: Image.asset(payImages[m]!),
+            ),
+            const SizedBox(height: 6),
+            Text(m, style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text(signed(total),
+                style: TextStyle(color: total < 0 ? minus : plus)),
+          ]),
+        ),
+      );
+
+  Widget title(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 20, 4, 10),
+        child: Text(t, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
       );
 
   @override
-  Widget build(BuildContext context) => FutureBuilder(
-        future: today(),
-        builder: (context, snap) {
-          if (snap.hasError) return const Center(child: Text('مش قادر أجيب المبيعات'));
-          final sales = snap.data;
-          if (sales == null) return const Center(child: CircularProgressIndicator());
-          final ledger = (store.value?['ledger'] ?? []) as List;
-          final day = DateTime.now().toString().substring(0, 10);
-          final out = ledger.where(
-              (e) => e['by'] != '' && '${e['date']}'.startsWith(day));
-          return ListView(padding: const EdgeInsets.all(16), children: [
-            const Text('مبيعات النهارده', style: TextStyle(fontSize: 20)),
-            for (final m in pays) line(m, sum(sales.where((s) => s['pay'] == m))),
-            line('توتال اليوم', sum(sales), true),
-            const SizedBox(height: 16),
-            const Text('الفلوس الموجودة في الخزنة', style: TextStyle(fontSize: 20)),
-            for (final m in pays) line(m, sum(ledger.where((e) => e['pay'] == m))),
-            const SizedBox(height: 16),
-            FilledButton(
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-                onPressed: () => withdraw(context),
-                child: const Text('سحب فلوس')),
-            const SizedBox(height: 16),
-            for (final e in out)
-              ListTile(
-                title: Text('${e['name']}  (${e['pay']})'),
-                subtitle: Text('${e['by']}  |  ${e['date']}'),
-                trailing: Text(money(-e['amount'])),
-              ),
-          ]);
-        },
+  Widget build(BuildContext context) {
+    final r = range;
+    final today = dayKey(DateTime.now());
+    final period = moves(
+        dayKey(r?.start ?? month),
+        dayKey(r?.end ?? DateTime(month.year, month.month + 1, 0)));
+    final out = period.where(isExpense).toList();
+    final num spent = -sum(out);
+    final num sales = sum(period.where((e) => !isExpense(e)));
+    final shown = r == null ? moves(today, today) : period;
+    final days = <String, List<Map>>{};
+    for (final e in out) {
+      days.putIfAbsent('${e['date']}'.substring(0, 10), () => []).add(e);
+    }
+    final num safe = sum((store.value?['ledger'] ?? []) as List);
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      summary(sales, spent),
+      title(r == null ? 'حركة النهارده' : 'حركة الفترة'),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final m in pays) method(m, sum(shown.where((e) => e['pay'] == m))),
+      ]),
+      const SizedBox(height: 14),
+      Text('الفلوس الموجودة في الخزنة: ${money(safe)}',
+          textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
+      title('المصاريف يوم بيوم'),
+      if (days.isEmpty) const Center(child: Text('مفيش مصاريف في الفترة دي')),
+      for (final d in days.entries)
+        ExpansionTile(
+          key: PageStorageKey(d.key),
+          initiallyExpanded: d.key == today,
+          title: Text(d.key == today ? 'النهارده' : d.key),
+          trailing: Text(money(-sum(d.value)),
+              style: const TextStyle(
+                  color: minus, fontSize: 16, fontWeight: FontWeight.bold)),
+          children: [for (final e in d.value) moveTile(e)],
+        ),
+    ]);
+  }
+}
+
+// فواتير طريقة دفع واحدة: النهارده، أو الفترة اللي متفلترة
+class PayPage extends StatelessWidget {
+  final String pay;
+  final DateTimeRange? range;
+  const PayPage(this.pay, {super.key, this.range});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(pay)),
+        body: ValueListenableBuilder(
+          valueListenable: store,
+          builder: (_, __, ___) {
+            final now = DateTime.now();
+            final list = moves(dayKey(range?.start ?? now), dayKey(range?.end ?? now))
+                .where((e) => e['pay'] == pay)
+                .toList();
+            final num inn = sum(list.where((e) => e['amount'] > 0));
+            final num out = sum(list.where((e) => e['amount'] < 0));
+            Widget total(String label, num v, Color c) => Expanded(
+                  child: Column(children: [
+                    Text(label),
+                    FittedBox(
+                        child: Text(signed(v),
+                            style: TextStyle(
+                                color: c, fontSize: 18, fontWeight: FontWeight.bold))),
+                  ]),
+                );
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              Text(
+                  range == null
+                      ? 'فواتير النهارده'
+                      : '${dayKey(range!.start)}  ←  ${dayKey(range!.end)}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 16)),
+              const SizedBox(height: 10),
+              Row(children: [
+                total('دخل', inn, plus),
+                total('خصم', out, minus),
+                total('الصافي', inn + out, inn + out < 0 ? minus : plus),
+              ]),
+              const Divider(height: 28),
+              if (list.isEmpty) const Center(child: Text('مفيش حركات')),
+              for (final e in list) moveTile(e),
+            ]);
+          },
+        ),
       );
 }
 
