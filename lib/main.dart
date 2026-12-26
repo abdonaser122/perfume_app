@@ -226,6 +226,31 @@ Map? productOf(String base, int size) {
 }
 
 String money(num v) => '${v.toStringAsFixed(0)} ج.م';
+
+// رسالة الصفحة الفاضية: بتقول إيه اللي ناقص، ومعاها زرار للخطوة الجاية
+Widget emptyNote({
+  required IconData icon,
+  required String text,
+  String? hint,
+  String? button,
+  VoidCallback? onTap,
+}) =>
+    Padding(
+      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+      child: Column(children: [
+        Icon(icon, size: 52, color: const Color(0xFF6A2FC8).withAlpha(120)),
+        const SizedBox(height: 10),
+        Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        if (hint != null) ...[
+          const SizedBox(height: 4),
+          Text(hint, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Colors.black54)),
+        ],
+        if (button != null && onTap != null) ...[
+          const SizedBox(height: 14),
+          FilledButton(onPressed: onTap, child: Text(button)),
+        ],
+      ]),
+    );
 String when(String s) => DateTime.parse(s).toLocal().toString().substring(0, 16);
 num sum(Iterable l) => l.fold<num>(0, (s, e) => s + e['amount']);
 
@@ -1457,7 +1482,15 @@ class _NamesPageState extends State<NamesPage> {
         if (shown.isEmpty)
           const SliverToBoxAdapter(
               child: Padding(
-                  padding: EdgeInsets.all(24), child: Center(child: Text('مفيش عطور')))),
+                  padding: EdgeInsets.zero,
+                  child: emptyNote(
+                    icon: Icons.inventory_2_outlined,
+                    text: 'مفيش عطور لسه',
+                    hint: 'ضيف أول عطر من المشتريات، وبعدين يظهر هنا.',
+                    button: 'روح للمشتريات',
+                    onTap: () => Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => const PurchasesPage())),
+                  ))),
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverGrid.builder(
@@ -2348,7 +2381,14 @@ class _MoneyPageState extends State<MoneyPage> {
             Icons.trending_down),
       ]),
       title('المصاريف يوم بيوم'),
-      if (days.isEmpty) const Center(child: Text('مفيش مصاريف في الفترة دي')),
+      if (days.isEmpty)
+        emptyNote(
+          icon: Icons.payments_outlined,
+          text: 'مفيش مصاريف في الفترة دي',
+          hint: 'لو طلعت فلوس من الخزنة، سجّلها هنا.',
+          button: 'سحب / مصروف',
+          onTap: () => addExpense(context),
+        ),
       for (final d in days.entries)
         ExpansionTile(
           key: PageStorageKey(d.key),
@@ -2404,7 +2444,14 @@ class PayPage extends StatelessWidget {
                 total('الصافي', inn + out, inn + out < 0 ? minus : plus),
               ]),
               const Divider(height: 28),
-              if (list.isEmpty) const Center(child: Text('مفيش حركات')),
+              if (list.isEmpty)
+                emptyNote(
+                  icon: Icons.swap_vert,
+                  text: 'مفيش حركات في اليوم ده',
+                  hint: 'اختار يوم تاني من التقويم، أو سجّل بيع أو مصروف.',
+                  button: 'رجوع للمصاريف',
+                  onTap: () => Navigator.pop(context),
+                ),
               for (final e in list) moveTile(e),
             ]);
           },
@@ -2463,7 +2510,14 @@ class MonthPage extends StatelessWidget {
                 Text('من أول الشهر: $count عبوة  |  $grams جم  |  ${money(sum(sales))}',
                     style: const TextStyle(fontSize: 16, color: purple)),
                 const Divider(),
-                if (sales.isEmpty) const Text('مفيش مبيعات الشهر ده'),
+                if (sales.isEmpty)
+                  emptyNote(
+                    icon: Icons.receipt_long_outlined,
+                    text: 'مفيش مبيعات للصنف ده الشهر ده',
+                    hint: 'أول ما تبيعه من المتجر هيظهر هنا.',
+                    button: 'رجوع',
+                    onTap: () => Navigator.pop(context),
+                  ),
                 for (final s in sales)
                   ListTile(
                     title: Text(

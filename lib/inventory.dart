@@ -863,7 +863,15 @@ class _PurchasesPageState extends State<PurchasesPage> {
                 if (snap.hasError) return Text('مش قادر أجيب الإضافات', style: cairo(14));
                 final list = snap.data;
                 if (list == null) return const Center(child: CircularProgressIndicator());
-                if (list.isEmpty) return Text('لسه مفيش إضافات', style: cairo(14));
+                if (list.isEmpty) {
+                    return emptyNote(
+                      icon: Icons.add_box_outlined,
+                      text: 'لسه مفيش إضافات',
+                      hint: 'كل إضافة للمخزون هتظهر هنا.',
+                      button: 'عطر جديد',
+                      onTap: () => openPerfume(),
+                    );
+                  }
                 return Column(children: [
                   for (final e in list)
                     Card(
@@ -920,7 +928,11 @@ class _PurchasesPageState extends State<PurchasesPage> {
                     ),
                 ]),
               _ => customs.isEmpty
-                  ? empty('مفيش أصناف، ضيفها من تاب إضافات في المخزون')
+                  ? emptyNote(
+                      icon: Icons.inventory_2_outlined,
+                      text: 'مفيش أصناف لسه',
+                      hint: 'ضيف الأصناف من تاب الإضافات في المخزون، وبعدين تظهر هنا.',
+                    )
                   : grid([
                       for (final r in customs)
                         gridCard(

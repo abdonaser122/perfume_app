@@ -126,7 +126,13 @@ class _SalesPageState extends State<SalesPage> {
                   bills.putIfAbsent(b, () => []).add(r);
                 }
                 if (bills.isEmpty) {
-                  return Center(child: Text('مفيش مبيعات في الفترة دي', style: cairo(15)));
+                  return emptyNote(
+                    icon: Icons.point_of_sale_outlined,
+                    text: 'مفيش مبيعات في الفترة دي',
+                    hint: 'ابدأ بيع من المتجر، وكل فاتورة هتظهر هنا.',
+                    button: 'روح للمتجر',
+                    onTap: () => Navigator.popUntil(context, (r) => r.isFirst),
+                  );
                 }
                 final total = rows.fold<num>(0, (a, r) => a + (r['amount'] as num));
                 return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
