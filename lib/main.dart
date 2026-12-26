@@ -877,20 +877,6 @@ class _SettingsPageState extends State<SettingsPage> {
         if (mounted) toast(context, 'تم الاسترجاع');
       });
 
-  Widget section(String title, List<Widget> rows) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
-          child: Text(title, style: const TextStyle(color: Colors.black54)),
-        ),
-        Card(
-          margin: EdgeInsets.zero,
-          color: Colors.white,
-          clipBehavior: Clip.antiAlias,
-          child: Column(children: rows),
-        ),
-      ]);
-
   Widget row(IconData icon, String title,
           {String? sub, VoidCallback? onTap, bool red = false}) =>
       ListTile(
@@ -937,7 +923,13 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text(userName(email)),
           ),
         ),
-        section('تفاصيل الحساب', [
+        const SizedBox(height: 16),
+        Card(
+          margin: EdgeInsets.zero,
+          color: Colors.white,
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: [
+        ...[
           row(Icons.camera_alt_outlined, 'صورتك الشخصية',
               sub: 'دوس عشان تغيرها', onTap: changePhoto),
           if (avatar != null)
@@ -952,22 +944,16 @@ class _SettingsPageState extends State<SettingsPage> {
                     context, MaterialPageRoute(builder: (_) => const UsersPage()))),
         ]),
         if (isAdmin) ...[
-          section('النسخ الاحتياطي', [
+          ...[
             row(Icons.download, 'تنزيل نسخة احتياطية', onTap: download),
             row(Icons.upload, 'استرجاع من نسخة', onTap: restoreFile),
             row(Icons.history, 'استرجاع النسخة التلقائية', onTap: restoreAuto),
           ]),
-          const Padding(
-            padding: EdgeInsets.all(8),
-            child: Text(
-                'النسخة فيها المبيعات والمصاريف والخزنة والعطور، فاحفظها في مكان آمن.',
-                style: TextStyle(color: Colors.black54, fontSize: 13)),
-          ),
         ],
-        section('الأمان', [
+        ...[
           row(Icons.lock_reset, 'تغيير الباسورد', onTap: changePassword),
         ]),
-        section('التطبيق', [
+        ...[
           SwitchListTile(
             secondary: const Icon(Icons.notifications_outlined, color: Color(0xFF6366F1)),
             title: const Text('التنبيهات', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -978,13 +964,15 @@ class _SettingsPageState extends State<SettingsPage> {
           row(Icons.system_update, 'تحديث التطبيق',
               sub: 'النسخة $buildNumber', onTap: () => checkUpdate(context)),
         ]),
-        section('الخروج', [
+        ...[
           row(Icons.logout, 'تسجيل خروج', red: true, onTap: () {
             Navigator.pop(context);
             store.value = null;
             supa.auth.signOut();
           }),
         ]),
+          ]),
+        ),
       ]),
     );
   }
