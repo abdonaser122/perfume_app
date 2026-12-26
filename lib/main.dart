@@ -2490,10 +2490,62 @@ class _MoneyPageState extends State<MoneyPage> {
 }
 
 // فواتير طريقة دفع واحدة: النهارده، أو الفترة اللي متفلترة
-class PayPage extends StatelessWidget {
+class PayPage extends StatefulWidget {
   final String pay;
   final DateTimeRange? range;
   const PayPage(this.pay, {super.key, this.range});
+  @override
+  State<PayPage> createState() => _PayPageState();
+}
+
+class _PayPageState extends State<PayPage> {
+  late DateTimeRange? range = widget.range;
+  String get pay => widget.pay;
+
+  DateTime get today {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  // بداية كل فترة جاهزة (الأسبوع بيبدأ السبت)
+  Map<String, DateTime> get presets => {
+        'اليوم': today,
+        'الأسبوع': DateTime(today.year, today.month, today.day - (today.weekday + 1) % 7),
+        'الشهر': DateTime(today.year, today.month),
+      };
+
+  Future<void> pickRange() async {
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2024),
+      lastDate: today,
+      initialDateRange: range,
+      helpText: 'من يوم لحد يوم',
+    );
+    if (r != null && mounted) setState(() => range = r);
+  }
+
+  Widget filters() {
+    final from = dayKey(range?.start ?? today), to = dayKey(range?.end ?? today);
+    return Row(children: [
+      Expanded(
+        child: Wrap(spacing: 8, children: [
+          for (final e in presets.entries)
+            ChoiceChip(
+              label: Text(e.key),
+              showCheckmark: false,
+              selected: from == dayKey(e.value) && to == dayKey(today),
+              onSelected: (_) =>
+                  setState(() => range = DateTimeRange(start: e.value, end: today)),
+            ),
+        ]),
+      ),
+      IconButton.filledTonal(
+          tooltip: 'اختار من التقويم',
+          onPressed: pickRange,
+          icon: const Icon(Icons.calendar_month)),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -2517,10 +2569,14 @@ class PayPage extends StatelessWidget {
                   ]),
                 );
             return ListView(padding: const EdgeInsets.all(16), children: [
+              filters(),
+              const SizedBox(height: 10),
               Text(
                   range == null
                       ? 'فواتير النهارده'
-                      : '${dayKey(range!.start)}  ←  ${dayKey(range!.end)}',
+                      : dayKey(range!.start) == dayKey(range!.end)
+                          ? dayKey(range!.start)
+                          : '${dayKey(range!.start)}  ←  ${dayKey(range!.end)}',
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 16)),
               const SizedBox(height: 10),
@@ -2533,7 +2589,7 @@ class PayPage extends StatelessWidget {
               if (list.isEmpty)
                 emptyNote(
                   icon: Icons.swap_vert,
-                  text: 'مفيش حركات في اليوم ده',
+                  text: 'مفيش حركات في الفترة دي',
                   hint: 'اختار يوم تاني من التقويم، أو سجّل بيع أو مصروف.',
                   button: 'رجوع للمصاريف',
                   onTap: () => Navigator.pop(context),
