@@ -1124,7 +1124,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 onTap: () => Navigator.push(
                     context, MaterialPageRoute(builder: (_) => const UsersPage()))),
         if (isAdmin) ...[
-            row(Icons.download, 'تنزيل نسخة احتياطية', onTap: download),
             row(Icons.upload, 'استرجاع من نسخة', onTap: restoreFile),
             row(Icons.history, 'استرجاع النسخة التلقائية', onTap: restoreAuto),
         ],
@@ -1138,6 +1137,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           row(Icons.system_update, 'تحديث التطبيق',
               sub: 'النسخة $buildNumber', onTap: () => checkUpdate(context)),
+          if (isAdmin)
+            row(Icons.backup_outlined, 'نسخة احتياطي', sub: 'تنزيل نسخة كاملة', onTap: download),
           row(Icons.logout, 'تسجيل خروج', red: true, onTap: () {
             Navigator.pop(context);
             store.value = null;
