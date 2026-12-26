@@ -490,19 +490,11 @@ class _LoginState extends State<Login> {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
                 child: Column(children: [
-                  // اللوجو أسود وخلفيته شفافة، فمحطوط على دايرة بيضا
-                  Container(
-                    width: 180,
-                    height: 180,
-                    padding: const EdgeInsets.all(20),
-                    decoration:
-                        const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                    child: Image.asset('assets/logo.png'),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(40),
+                    child: Image.asset('assets/logo.png', width: 200, height: 200),
                   ),
-                  const SizedBox(height: 12),
-                  const Text('perfume',
-                      style: TextStyle(
-                          fontSize: 36, fontWeight: FontWeight.bold, color: Colors.white)),
+                  const SizedBox(height: 14),
                   const Text('محلك كله في مكان واحد',
                       style: TextStyle(color: Colors.white70)),
                   const SizedBox(height: 28),
@@ -956,20 +948,11 @@ class _SideMenuState extends State<SideMenu> {
       child: SafeArea(
         child: Column(children: [
           Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              CircleAvatar(
-                radius: 26,
-                backgroundColor: Colors.white,
-                child: Padding(
-                    padding: const EdgeInsets.all(7),
-                    child: Image.asset('assets/logo.png')),
-              ),
-              const SizedBox(width: 12),
-              const Text('perfume',
-                  style: TextStyle(
-                      color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold)),
-            ]),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(28),
+              child: Image.asset('assets/logo.png', width: 120, height: 120),
+            ),
           ),
           Expanded(
             child: ListView(padding: EdgeInsets.zero, children: [
