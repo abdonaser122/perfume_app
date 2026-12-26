@@ -929,7 +929,6 @@ class _SettingsPageState extends State<SettingsPage> {
           color: Colors.white,
           clipBehavior: Clip.antiAlias,
           child: Column(children: [
-        ...[
           row(Icons.camera_alt_outlined, 'صورتك الشخصية',
               sub: 'دوس عشان تغيرها', onTap: changePhoto),
           if (avatar != null)
@@ -942,18 +941,12 @@ class _SettingsPageState extends State<SettingsPage> {
             row(Icons.group_outlined, 'المستخدمين',
                 onTap: () => Navigator.push(
                     context, MaterialPageRoute(builder: (_) => const UsersPage()))),
-        ]),
         if (isAdmin) ...[
-          ...[
             row(Icons.download, 'تنزيل نسخة احتياطية', onTap: download),
             row(Icons.upload, 'استرجاع من نسخة', onTap: restoreFile),
             row(Icons.history, 'استرجاع النسخة التلقائية', onTap: restoreAuto),
-          ]),
         ],
-        ...[
           row(Icons.lock_reset, 'تغيير الباسورد', onTap: changePassword),
-        ]),
-        ...[
           SwitchListTile(
             secondary: const Icon(Icons.notifications_outlined, color: Color(0xFF6366F1)),
             title: const Text('التنبيهات', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -963,14 +956,11 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           row(Icons.system_update, 'تحديث التطبيق',
               sub: 'النسخة $buildNumber', onTap: () => checkUpdate(context)),
-        ]),
-        ...[
           row(Icons.logout, 'تسجيل خروج', red: true, onTap: () {
             Navigator.pop(context);
             store.value = null;
             supa.auth.signOut();
           }),
-        ]),
           ]),
         ),
       ]),
