@@ -1,6 +1,6 @@
-import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 const purple = Color(0xFF6A2C9B);
 const dark = Color(0xFF24123F);
@@ -12,7 +12,20 @@ const notes = {
   'Velvet Noir': ['برغموت، كمثرى', 'أوركيد أسود، ورد', 'فانيليا، باتشولي'],
 };
 
-void main() => runApp(MaterialApp(
+const supabaseUrl = 'https://zhgbuvvdhnfzuazwztrn.supabase.co';
+const supabaseKey = 'sb_publishable_7thJ3jdsgwfVMGRf3h9dlg_12hDEQ9k';
+SupabaseClient get supa => Supabase.instance.client;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(url: supabaseUrl, anonKey: supabaseKey);
+  runApp(const App());
+}
+
+class App extends StatelessWidget {
+  const App({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorSchemeSeed: purple,
@@ -25,8 +38,75 @@ void main() => runApp(MaterialApp(
                 borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none)),
       ),
       builder: (_, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
-      home: const Shell(),
-    ));
+      home: StreamBuilder<AuthState>(
+        stream: supa.auth.onAuthStateChange,
+        builder: (_, __) =>
+            supa.auth.currentSession == null ? const Login() : const Shell(),
+      ),
+    );
+}
+
+class Login extends StatefulWidget {
+  const Login({super.key});
+  @override
+  State<Login> createState() => _LoginState();
+}
+
+class _LoginState extends State<Login> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+  bool busy = false;
+  String error = '';
+
+  Future<void> signIn() async {
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      await supa.auth
+          .signInWithPassword(email: email.text.trim(), password: password.text);
+    } on AuthException catch (e) {
+      error = 'فشل الدخول: ${e.message}';
+    } catch (_) {
+      error = 'مفيش اتصال بالإنترنت';
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(children: [
+              const Text('متجر العطور', style: TextStyle(fontSize: 28, color: purple)),
+              const SizedBox(height: 24),
+              TextField(
+                controller: email,
+                keyboardType: TextInputType.emailAddress,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(labelText: 'الإيميل'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: password,
+                obscureText: true,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(labelText: 'الباسورد'),
+              ),
+              const SizedBox(height: 16),
+              if (error.isNotEmpty) Text(error, style: const TextStyle(color: Colors.red)),
+              const SizedBox(height: 8),
+              FilledButton(
+                onPressed: busy ? null : signIn,
+                child: Text(busy ? 'استنى...' : 'دخول'),
+              ),
+            ]),
+          ),
+        ),
+      );
+}
 
 String money(num v) => '${v.toStringAsFixed(0)} ج.م';
 String today() => DateTime.now().toString().substring(0, 16);
@@ -58,8 +138,6 @@ class _ShellState extends State<Shell> {
   // الخزنة: كل حركة دخول (+) أو خروج (-) بتفضل محفوظة حتى بعد التقفيل
   List get ledger => db['ledger'] ??= [];
   num balance(String pay) => total(ledger.where((e) => e['pay'] == pay).toList());
-  void move(num amount, String pay, String note, [String by = '']) => ledger.add(
-      {'amount': amount, 'pay': pay, 'name': note, 'by': by, 'date': today()});
 
   Future<String?> pickPay() => showDialog<String>(
         context: context,
@@ -73,15 +151,11 @@ class _ShellState extends State<Shell> {
   final Map<int, int> counts = {};
   final Map<int, int> cart = {};
   Map<String, dynamic> db = {
-    'products': [
-      {'name': 'Velvet Noir 100 مل', 'base': 'Velvet Noir', 'size': 100, 'cat': 'حريمي', 'price': 450, 'stock': 12},
-      {'name': 'Ocean Mist 100 مل', 'base': 'Ocean Mist', 'size': 100, 'cat': 'رجالي', 'price': 480, 'stock': 8},
-      {'name': 'Rose Aura 50 مل', 'base': 'Rose Aura', 'size': 50, 'cat': 'للجنسين', 'price': 420, 'stock': 15},
-    ],
+    'products': [],
     'sales': [],
     'expenses': [],
     'history': [],
-    'oil': <String, dynamic>{'Velvet Noir': 1000, 'Ocean Mist': 1000, 'Rose Aura': 1000},
+    'oil': <String, dynamic>{},
   };
 
   final Map<String, num> oilCounts = {};
@@ -97,52 +171,75 @@ class _ShellState extends State<Shell> {
     }
   }
 
-  // خصم البيعة من الزيت (أو من العدد للمنتجات من غير حجم) وتسجيلها
-  void record(Map p, int q, String pay, [num? price]) {
-    final used = p['size'] == null ? 0 : gramsOf(p) * q;
-    if (p['size'] == null) {
-      p['stock'] -= q;
-    } else {
-      oil[p['base']] = oilOf(p['base']) - used;
-    }
-    sales.add({
-      'name': p['name'],
-      'qty': q,
-      'amount': (price ?? p['price']) * q,
-      'grams': used,
-      'pay': pay,
-      'date': today()
-    });
-    move((price ?? p['price']) * q, pay, 'بيع ${p['name']}');
-    sync();
-  }
-
   List get products => db['products'];
   List get sales => db['sales'];
   List get expenses => db['expenses'];
   List get history => db['history'];
 
+  Timer? timer;
+  bool busy = false;
+  bool offline = false;
+  int version = 0;
+
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((p) {
-      final s = p.getString('db');
-      setState(() {
-        if (s != null) db = jsonDecode(s);
-        sync();
-        loading = false;
-      });
+    load();
+    // تحديث دوري عشان تشوف شغل الموبايلات التانية
+    timer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!busy) load();
     });
   }
 
-  Future<void> change(VoidCallback f) async {
-    setState(() {
-      f();
-      sync();
-    });
-    final p = await SharedPreferences.getInstance();
-    await p.setString('db', jsonEncode(db));
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
   }
+
+  Future<void> load() async {
+    final mine = ++version;
+    try {
+      final data = await supa.rpc('app_data');
+      if (!mounted || mine != version) return;
+      setState(() {
+        db = Map<String, dynamic>.from(data as Map);
+        sync();
+        loading = false;
+        offline = false;
+      });
+    } catch (_) {
+      if (mounted && mine == version) setState(() => offline = true);
+    }
+  }
+
+  // أي تعديل بيتبعت للسيرفر وبعدين نقرا البيانات من جديد
+  Future<bool> send(Future<dynamic> Function() action) async {
+    if (busy) return false;
+    setState(() => busy = true);
+    var ok = false;
+    try {
+      await action();
+      ok = true;
+    } on PostgrestException catch (e) {
+      if (mounted) toast(e.code == '23505' ? 'الاسم متسجل قبل كده' : e.message);
+    } catch (_) {
+      if (mounted) toast('مشكلة في الاتصال، راجع البيانات قبل ما تعيد العملية');
+    }
+    await load();
+    if (mounted) setState(() => busy = false);
+    return ok;
+  }
+
+  Future<bool> run(String fn, [Map<String, dynamic>? params]) =>
+      send(() => supa.rpc(fn, params: params));
+
+  Future<bool> sellOne(Map p, int q, String pay, [num? price]) => run('sell', {
+        'p_items': [
+          {'id': p['id'], 'qty': q, 'price': price}
+        ],
+        'p_pay': pay,
+      });
 
   void toast(String t) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
@@ -193,7 +290,7 @@ class _ShellState extends State<Shell> {
     if (r[0].isEmpty || price == null || price <= 0 || stock == null || stock < 0) {
       return toast('البيانات غير صحيحة');
     }
-    await change(() => products.add({
+    await send(() => supa.from('products').insert({
           'name': r[0],
           'cat': colors.containsKey(cat) ? cat : 'للجنسين',
           'price': price,
@@ -208,11 +305,7 @@ class _ShellState extends State<Shell> {
     if (r[0].isEmpty || r[2].isEmpty || v == null || v <= 0) return toast('اكمل البيانات');
     final pay = await pickPay();
     if (pay == null) return;
-    if (v > balance(pay)) return toast('رصيد $pay مش كفاية');
-    await change(() {
-      expenses.add({'name': r[0], 'amount': v, 'by': r[2], 'pay': pay, 'date': today()});
-      move(-v, pay, r[0], r[2]);
-    });
+    await run('add_expense', {'p_name': r[0], 'p_amount': v, 'p_by': r[2], 'p_pay': pay});
   }
 
   Future<void> deposit() async {
@@ -221,57 +314,27 @@ class _ShellState extends State<Shell> {
     final v = num.tryParse(r[1]);
     if (r[0].isEmpty || v == null || v <= 0) return toast('البيانات غير صحيحة');
     final pay = await pickPay();
-    if (pay != null) await change(() => move(v, pay, r[0]));
+    if (pay != null) {
+      await send(() => supa.from('ledger').insert({'amount': v, 'pay': pay, 'name': r[0]}));
+    }
   }
 
   Future<void> closeStock() async {
     if (!await confirm('تقفيل الجرد وتعديل الأرصدة للعدد الفعلي؟')) return;
-    final lines = <String>[];
-    await change(() {
-      for (var i = 0; i < products.length; i++) {
-        final p = products[i];
-        if (p['size'] != null) continue;
-        final actual = counts[i] ?? p['stock'];
-        final diff = actual - p['stock'];
-        if (diff != 0) lines.add('${p['name']}: ${diff > 0 ? 'زيادة' : 'عجز'} ${diff.abs()}');
-        p['stock'] = actual;
-      }
-      for (final e in oilCounts.entries) {
-        final diff = e.value - oilOf(e.key);
-        if (diff != 0) lines.add('زيت ${e.key}: ${diff > 0 ? 'زيادة' : 'عجز'} ${diff.abs()} جم');
-        oil[e.key] = e.value;
-      }
-      oilCounts.clear();
-      history.insert(0, {
-        'title': 'تقفيل جرد - ${today()}',
-        'body': lines.isEmpty ? 'الجرد مطابق' : lines.join('\n')
-      });
-      counts.clear();
-      cart.clear();
-    });
+    final sent = <String, int>{
+      for (var i = 0; i < products.length; i++)
+        if (products[i]['size'] == null && counts[i] != null) '${products[i]['id']}': counts[i]!
+    };
+    if (!await run('close_stock', {'p_oils': oilCounts, 'p_counts': sent})) return;
+    oilCounts.clear();
+    counts.clear();
+    cart.clear();
     toast('تم تقفيل الجرد');
   }
 
   Future<void> closeCash() async {
     if (!await confirm('تقفيل المبيعات والمصاريف الحالية؟')) return;
-    final s = total(sales), e = total(expenses);
-    await change(() {
-      history.insert(0, {
-        'title': 'تقفيل مصاريف - ${today()}',
-        'body': [
-          'المبيعات: ${money(s)}',
-          'المصاريف: ${money(e)}',
-          'الصافي: ${money(s - e)}',
-          for (final x in sales) '• ${x['name']}: ${money(x['amount'])}',
-          for (final x in expenses)
-            'تم خصم ${money(x['amount'])} من قبل ${x['by'] ?? '-'}: ${x['name']}',
-          for (final m in pays) 'رصيد $m: ${money(balance(m))}',
-        ].join('\n')
-      });
-      sales.clear();
-      expenses.clear();
-    });
-    toast('تم التقفيل');
+    if (await run('close_cash')) toast('تم التقفيل');
   }
 
   void open(Map p) => Navigator.push(
@@ -280,11 +343,9 @@ class _ShellState extends State<Shell> {
           builder: (_) => Details(p, (q) async {
             final pay = await pickPay();
             if (pay == null) return;
-            await change(() {
-              record(p, q, pay);
-              counts.clear();
-              cart.clear();
-            });
+            if (!await sellOne(p, q, pay)) return;
+            counts.clear();
+            cart.clear();
             toast('تم تسجيل البيع');
           }),
         ),
@@ -305,13 +366,15 @@ class _ShellState extends State<Shell> {
       if (e.value > oilOf(e.key)) return toast('الزيت مش كفاية: ${e.key}');
     }
     if (!await confirm('تأكيد البيع بمبلغ ${money(net)}؟')) return;
-    await change(() {
-      if (discount > 0) {
-        final off = discount.clamp(0, cartTotal);
-        sales.add({'name': 'خصم', 'qty': 1, 'amount': -off, 'pay': cartPay, 'date': today()});
-        move(-off, cartPay, 'خصم على بيعة');
-      }
-      cart.forEach((i, q) => record(products[i], q, cartPay));
+    final ok = await run('sell', {
+      'p_items': [
+        for (final e in cart.entries) {'id': products[e.key]['id'], 'qty': e.value}
+      ],
+      'p_pay': cartPay,
+      'p_discount': discount,
+    });
+    if (!ok) return;
+    setState(() {
       cart.clear();
       discount = 0;
       counts.clear();
@@ -378,21 +441,7 @@ class _ShellState extends State<Shell> {
             trailing: Text(money(x['amount'])),
             onLongPress: () async {
               if (!await confirm('إلغاء البيعة وإرجاعها للمخزون؟')) return;
-              await change(() {
-                for (final p in products) {
-                  if (p['name'] == x['name']) {
-                    if (p['size'] == null) {
-                      p['stock'] += x['qty'] ?? 1;
-                    } else {
-                      oil[p['base']] = oilOf(p['base']) + (x['grams'] ?? 0);
-                    }
-                    break;
-                  }
-                }
-                move(-x['amount'], x['pay'] ?? pays.first, 'إلغاء ${x['name']}');
-                sales.remove(x);
-                counts.clear();
-              });
+              if (await run('cancel_sale', {'p_id': x['id']})) counts.clear();
             },
           ),
       ];
@@ -404,7 +453,7 @@ class _ShellState extends State<Shell> {
     if (r == null) return;
     final price = num.tryParse(r[0]);
     if (price == null || price <= 0) return toast('السعر غير صحيح');
-    await change(() => products.add({
+    await send(() => supa.from('products').insert({
           'name': '$base $size مل',
           'base': base,
           'size': size,
@@ -419,8 +468,7 @@ class _ShellState extends State<Shell> {
     if (r == null) return;
     final g = num.tryParse(r[0]);
     if (g == null || g <= 0) return toast('البيانات غير صحيحة');
-    await change(() => oil[base] = oilOf(base) + g);
-    showSizes(base);
+    if (await run('add_oil', {'p_base': base, 'p_grams': g})) showSizes(base);
   }
 
   Future<void> editGrams(Map p) async {
@@ -428,18 +476,16 @@ class _ShellState extends State<Shell> {
     if (r == null) return;
     final g = num.tryParse(r[0]);
     if (g == null || g <= 0) return toast('البيانات غير صحيحة');
-    await change(() => p['g'] = g);
+    await send(() => supa.from('products').update({'g': g}).eq('id', p['id']));
   }
 
   void openSale(Map p) => Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => SalePage(p, oilOf(p['base']), gramsOf(p), (q, price, pay) async {
-            await change(() {
-              record(p, q, pay, price);
-              cart.clear();
-              oilCounts.clear();
-            });
+            if (!await sellOne(p, q, pay, price)) return;
+            cart.clear();
+            oilCounts.clear();
             toast('تم البيع');
           }),
         ),
@@ -450,10 +496,7 @@ class _ShellState extends State<Shell> {
     if (r == null) return;
     final q = int.tryParse(r[0]);
     if (q == null || q <= 0) return toast('البيانات غير صحيحة');
-    await change(() {
-      p['stock'] += q;
-      counts.clear();
-    });
+    if (await run('add_stock', {'p_id': p['id'], 'p_qty': q})) counts.clear();
   }
 
   void showSizes(String base) => showModalBottomSheet(
@@ -515,11 +558,8 @@ class _ShellState extends State<Shell> {
   Future<void> newSquare() async {
     final r = await ask('اسم العطر', ['الاسم']);
     if (r == null || r[0].isEmpty) return;
-    final List names = db['names'] ??= [];
-    await change(() {
-      if (!names.contains(r[0])) names.add(r[0]);
-    });
-    if (mounted) showSizes(r[0]);
+    final ok = await send(() => supa.from('names').upsert({'name': r[0]}));
+    if (ok && mounted) showSizes(r[0]);
   }
 
   List<Widget> catalog() {
@@ -680,7 +720,9 @@ class _ShellState extends State<Shell> {
                   Align(
                     alignment: AlignmentDirectional.topEnd,
                     child: InkWell(
-                      onTap: () => change(() => p['fav'] = p['fav'] != true),
+                      onTap: () => send(() => supa
+                          .from('products')
+                          .update({'fav': p['fav'] != true}).eq('id', p['id'])),
                       child: Icon(p['fav'] == true ? Icons.favorite : Icons.favorite_border,
                           color: purple, size: 20),
                     ),
@@ -784,10 +826,7 @@ class _ShellState extends State<Shell> {
             trailing: Text(money(e['amount'])),
             onLongPress: () async {
               if (await confirm('حذف المصروف وإرجاع المبلغ للخزنة؟')) {
-                change(() {
-                  if (e['pay'] != null) move(e['amount'], e['pay'], 'إلغاء ${e['name']}');
-                  expenses.remove(e);
-                });
+                await run('cancel_expense', {'p_id': e['id']});
               }
             },
           ),
@@ -863,13 +902,13 @@ class _ShellState extends State<Shell> {
               ]),
             ),
             const Divider(color: Colors.white24),
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: Row(children: [
-                CircleAvatar(child: Icon(Icons.person)),
-                SizedBox(width: 12),
-                Text('المدير', style: TextStyle(color: Colors.white)),
-              ]),
+            ListTile(
+              iconColor: Colors.white,
+              textColor: Colors.white,
+              leading: const Icon(Icons.logout),
+              title: const Text('تسجيل الخروج'),
+              subtitle: Text(supa.auth.currentUser?.email ?? ''),
+              onTap: () => supa.auth.signOut(),
             ),
           ]),
         ),
@@ -879,10 +918,32 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (loading) {
+      return Scaffold(
+        body: Center(
+          child: offline
+              ? Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('مش قادر أوصل للبيانات'),
+                  button('حاول تاني', load),
+                  TextButton(
+                      onPressed: () => supa.auth.signOut(), child: const Text('تسجيل الخروج')),
+                ])
+              : const CircularProgressIndicator(),
+        ),
+      );
+    }
     final pages = [home, sell, money_, stock, reports, catalog];
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(
+        title: offline
+            ? const Text('مفيش اتصال', style: TextStyle(fontSize: 14, color: Colors.red))
+            : null,
+        actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))],
+        bottom: busy
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(4), child: LinearProgressIndicator())
+            : null,
+      ),
       drawer: sideMenu(),
       body: SafeArea(
         child: ListView(
