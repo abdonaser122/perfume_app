@@ -194,7 +194,26 @@ class _UpdateDialogState extends State<UpdateDialog> {
 final store = ValueNotifier<Map<String, dynamic>?>(null);
 
 // القسم اللي مختار في المتجر: الزيوت / تونة / جيفت
-final storeCat = ValueNotifier<String>('الزيوت');
+final storeCat = ValueNotifier<String>('oil');
+
+// أسماء الأقسام (قابلة للتعديل من الإعدادات، وبتتحفظ مع حساب المستخدم)
+const catIds = ['oil', 'tuna', 'gift'];
+const catDefaults = {'oil': 'الزيوت', 'tuna': 'تونة', 'gift': 'جيفت'};
+final catNames = ValueNotifier<Map<String, String>>({...catDefaults});
+
+String catName(String id) => catNames.value[id] ?? catDefaults[id]!;
+
+Map<String, String> readCatNames() {
+  final saved = supa.auth.currentUser?.userMetadata?['cat_names'];
+  final out = Map<String, String>.from(catDefaults);
+  if (saved is Map) {
+    for (final id in catIds) {
+      final v = saved[id];
+      if (v is String && v.trim().isNotEmpty) out[id] = v.trim();
+    }
+  }
+  return out;
+}
 
 // جداول الجرد الجديدة: لو ما اتقرتش، باقي التطبيق يفضل شغال
 Future<List> rows(String table) async {
@@ -211,6 +230,7 @@ Future<void> reload() async {
       [supa.rpc('app_data'), supa.from('names').select('name, cat, fav')]);
   final inv = await Future.wait([rows('inv_tabs'), rows('inv_items')]);
   final shop = await Future.wait([rows('tuna_items'), rows('gift_items')]);
+  catNames.value = readCatNames();
   store.value = {
     'inv_tabs': inv[0],
     'inv_items': inv[1],
@@ -737,15 +757,18 @@ class _ShellState extends State<Shell> {
   // زرار سريع شكله واسمه بيتغيروا حسب الصفحة
   Widget quickButton(BuildContext context) {
     if (tab == 0) {
-      return ValueListenableBuilder<String>(
-        valueListenable: storeCat,
-        builder: (_, cat, __) => _quickFab(
-          Icons.add,
-          cat == 'الزيوت' ? 'إضافة زيت' : storeAddLabels[cat]!,
-          () => cat == 'الزيوت'
-              ? addPerfume(context)
-              : addStoreItem(context, storeTables[cat]!, null),
-        ),
+      return AnimatedBuilder(
+        animation: Listenable.merge([storeCat, catNames]),
+        builder: (_, __) {
+          final cat = storeCat.value;
+          return _quickFab(
+            Icons.add,
+            cat == 'oil' ? 'إضافة ${catName('oil')}' : 'إضافة ${catName(cat)}',
+            () => cat == 'oil'
+                ? addPerfume(context)
+                : addStoreItem(context, storeTables[cat]!, null),
+          );
+        },
       );
     }
     final (icon, label, action) = switch (tab) {
@@ -1104,6 +1127,21 @@ class _SettingsPageState extends State<SettingsPage> {
     if (r != null && r[0].isNotEmpty) await setMeta({'name': r[0]});
   }
 
+  // تعديل أسماء الأقسام: الزيوت / تونة / جيفت
+  Future<void> changeCatNames() async {
+    final r = await ask(context, 'أسماء الأقسام',
+        [for (final id in catIds) catName(id)]);
+    if (r == null || !mounted) return;
+    final names = {
+      for (var i = 0; i < catIds.length; i++)
+        catIds[i]: r[i].trim().isEmpty ? catDefaults[catIds[i]]! : r[i].trim()
+    };
+    await attempt(() async {
+      await supa.auth.updateUser(UserAttributes(data: {'cat_names': names}));
+      catNames.value = readCatNames();
+    }, 'اتحفظت أسماء الأقسام');
+  }
+
   Future<void> changePassword() async {
     final r = await ask(context, 'تغيير الباسورد', ['الباسورد الجديد', 'اكتبه تاني']);
     if (r == null || !mounted) return;
@@ -1221,6 +1259,8 @@ class _SettingsPageState extends State<SettingsPage> {
             row(Icons.delete_outline, 'شيل الصورة',
                 red: true, onTap: () => setMeta({'avatar': null})),
           row(Icons.person_outline, 'اسمك', sub: name, onTap: changeName),
+          row(Icons.category_outlined, 'أسماء الأقسام',
+              sub: catIds.map(catName).join(' · '), onTap: changeCatNames),
           row(Icons.mail_outline, email.endsWith('@perfume.app') ? 'اليوزر' : 'الإيميل',
               sub: userName(email)),
           if (isAdmin)
@@ -1462,16 +1502,19 @@ class _NamesPageState extends State<NamesPage> {
   }
 
   // شريط الأقسام: الزيوت / تونة / جيفت
-  Widget catChips() => Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final c in const ['الزيوت', 'تونة', 'جيفت'])
+  Widget catChips() => ValueListenableBuilder<Map<String, String>>(
+        valueListenable: catNames,
+        builder: (_, __, ___) => Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final c in catIds)
           ChoiceChip(
-            label: Text(c, style: const TextStyle(fontWeight: FontWeight.w700)),
+            label: Text(catName(c), style: const TextStyle(fontWeight: FontWeight.w700)),
             selected: storeCat.value == c,
             selectedColor: purple,
             labelStyle: TextStyle(color: storeCat.value == c ? Colors.white : Colors.black87),
             onSelected: (_) => setState(() => storeCat.value = c),
           ),
-      ]);
+      ]),
+      );
 
   static const purple = Color(0xFF6A2FC8);
   static const lilac = Color(0xFFF2E9FF);
@@ -1552,7 +1595,7 @@ class _NamesPageState extends State<NamesPage> {
         .toList();
     final best = bestSellers(shown);
     final cat = storeCat.value;
-    final isOil = cat == 'الزيوت';
+    final isOil = cat == 'oil';
     final items = isOil ? <Map<String, dynamic>>[] : storeRows(storeTables[cat]!);
     return ColoredBox(
       color: pageBg,
@@ -1589,7 +1632,7 @@ class _NamesPageState extends State<NamesPage> {
               child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 40),
                   child: Center(
-                      child: Text('مفيش $cat لسه، ضيف أول واحد من زرار الإضافة تحت',
+                      child: Text('مفيش ${catName(cat)} لسه، ضيف أول واحد من زرار الإضافة تحت',
                           style: const TextStyle(color: Colors.black54))))),
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
