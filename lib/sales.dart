@@ -1,6 +1,7 @@
 // صفحة المبيعات: الفواتير، وتفاصيل كل فاتورة، وتعديلها أو حذفها
 import 'package:flutter/material.dart';
 
+import 'cart.dart';
 import 'inventory.dart';
 import 'main.dart';
 
@@ -10,7 +11,7 @@ Future<List<Map<String, dynamic>>> salesRows(DateTimeRange r) async {
   while (true) {
     final page = await supa
         .from('sales')
-        .select('id, bill, product_id, name, qty, amount, grams, pay, seller, created_at')
+        .select('id, bill, product_id, name, qty, amount, grams, pay, split, seller, created_at')
         .gte('created_at', r.start.toUtc().toIso8601String())
         .lte('created_at', r.end.toUtc().toIso8601String())
         .order('id', ascending: false)
@@ -167,7 +168,7 @@ class _SalesPageState extends State<SalesPage> {
             textDirection: TextDirection.ltr,
             textAlign: TextAlign.right,
             style: cairo(17, FontWeight.w900)),
-        subtitle: Text('${when(lines.first['created_at'])}\n$count صنف · $pay', style: cairo(12)),
+        subtitle: Text('${when(lines.first['created_at'])}\n$count صنف · ${payLabel(lines)}', style: cairo(12)),
         trailing: Text(money(total), style: cairo(16, FontWeight.w900, purple)),
         onTap: () async {
           await Navigator.push(
@@ -244,7 +245,6 @@ class _BillPageState extends State<BillPage> {
   Widget build(BuildContext context) {
     final lines = widget.lines;
     final total = lines.fold<num>(0, (a, r) => a + (r['amount'] as num));
-    final pay = lines.first['pay'] as String;
     final seller = '${lines.first['seller'] ?? '-'}'.split('@').first;
     final items = lines.where((r) => r['product_id'] != null).toList();
     return Scaffold(
@@ -260,7 +260,8 @@ class _BillPageState extends State<BillPage> {
             Text(when(lines.first['created_at']), style: cairo(13, FontWeight.w600)),
             const SizedBox(height: 4),
             Text(money(total), style: cairo(30, FontWeight.w900, purple)),
-            Text('$pay  ·  البائع: $seller', style: cairo(14, FontWeight.w700)),
+            Text('${payLabel(lines)}  ·  البائع: $seller',
+                textAlign: TextAlign.center, style: cairo(14, FontWeight.w700)),
           ]),
         ),
         const SizedBox(height: 14),
@@ -375,7 +376,23 @@ class _EditBillSheetState extends State<EditBillSheet> {
     for (final r in products)
       TextEditingController(text: trim((r['amount'] as num) / (r['qty'] as num)))
   ];
-  late String pay = widget.lines.first['pay'] as String;
+  late final split = () {
+    final s = PaySplit();
+    final sums = paySums(widget.lines);
+    for (final e in sums.entries) {
+      s.fields[e.key]!.text = exact(e.value);
+    }
+    // طريقة واحدة: المبلغ بيتغير مع تعديل الفاتورة
+    if (sums.length == 1) s.auto = sums.keys.first;
+    return s;
+  }();
+
+  num get total => round2([
+        for (var i = 0; i < products.length; i++)
+          (parseNum(qty[i].text) ?? 0) * (parseNum(price[i].text) ?? 0)
+      ].fold<num>(0, (a, v) => a + v));
+
+  void changed() => setState(() => split.sync(total));
   bool busy = false;
   String error = '';
 
@@ -405,6 +422,10 @@ class _EditBillSheetState extends State<EditBillSheet> {
       });
     }
     if (items.isEmpty) return setState(() => error = 'مفيش أصناف تتحفظ');
+    final due = total;
+    if (!split.fits(due)) {
+      return setState(() => error = 'مجموع الدفع لازم يساوي ${exact(due)} ج.م');
+    }
     setState(() {
       busy = true;
       error = '';
@@ -413,8 +434,9 @@ class _EditBillSheetState extends State<EditBillSheet> {
         context,
         () => supa.rpc('edit_bill', params: {
               'p_bill': widget.bill,
-              'p_pay': pay,
+              'p_pay': split.main,
               'p_items': items,
+              if (due > 0) 'p_pays': split.used,
             }));
     if (ok && mounted) {
       Navigator.pop(context, true);
@@ -439,6 +461,7 @@ class _EditBillSheetState extends State<EditBillSheet> {
                   Expanded(
                     child: TextField(
                         controller: qty[i],
+                        onChanged: (_) => changed(),
                         keyboardType: TextInputType.number,
                         decoration: field('الكمية')),
                   ),
@@ -446,6 +469,7 @@ class _EditBillSheetState extends State<EditBillSheet> {
                   Expanded(
                     child: TextField(
                         controller: price[i],
+                        onChanged: (_) => changed(),
                         keyboardType: TextInputType.number,
                         decoration: field('السعر')),
                   ),
@@ -454,14 +478,7 @@ class _EditBillSheetState extends State<EditBillSheet> {
               ],
               Text('طريقة الدفع', style: cairo(14, FontWeight.w700)),
               const SizedBox(height: 8),
-              Wrap(spacing: 8, children: [
-                for (final m in pays)
-                  ChoiceChip(
-                    label: Text(m, style: cairo(13, FontWeight.w700)),
-                    selected: pay == m,
-                    onSelected: (_) => setState(() => pay = m),
-                  ),
-              ]),
+              PayFields(split, total, () => setState(() {})),
               if (error.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),

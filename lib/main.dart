@@ -12,6 +12,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'cart.dart';
 import 'inventory.dart';
 import 'report.dart';
 import 'sales.dart';
@@ -354,6 +355,7 @@ Widget box(String text, bool selected, VoidCallback onTap, {String? pay}) => Exp
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: supabaseUrl, anonKey: supabaseKey);
+  await loadCart();
   runApp(const App());
 }
 
@@ -643,6 +645,7 @@ PreferredSizeWidget pageBar(BuildContext context, String title,
       ? Row(mainAxisSize: MainAxisSize.min, children: [
           if (onRefresh != null)
             IconButton(onPressed: onRefresh, icon: const Icon(Icons.refresh)),
+          const CartButton(),
           IconButton(onPressed: onMenu, icon: const Icon(Icons.menu, size: 30)),
         ])
       : back
@@ -1753,8 +1756,6 @@ class _SalePageState extends State<SalePage> {
       s: TextEditingController(
           text: trim((productOf(widget.base, s)?['g'] ?? s * 2 / 5) as num))
   };
-  String pay = pays.first;
-  bool busy = false;
 
   @override
   void dispose() {
@@ -1764,74 +1765,34 @@ class _SalePageState extends State<SalePage> {
     super.dispose();
   }
 
-  // بيقبل الأرقام العربي كمان
-  num? number(TextEditingController c) {
-    var t = c.text.trim().replaceAll('٫', '.').replaceAll(',', '.');
-    for (var i = 0; i < 10; i++) {
-      t = t.replaceAll('٠١٢٣٤٥٦٧٨٩'[i], '$i');
-    }
-    return num.tryParse(t);
-  }
-
   int get bottles => count.values.fold(0, (a, v) => a + v);
 
   num get total =>
-      sizes.fold<num>(0, (a, s) => a + count[s]! * (number(price[s]!) ?? 0));
+      sizes.fold<num>(0, (a, s) => a + count[s]! * (parseNum(price[s]!.text) ?? 0));
 
-  Future<void> sell() async {
-    final chosen = [
-      for (final s in sizes)
-        if (count[s]! > 0) s
-    ];
-    for (final s in chosen) {
-      final v = number(price[s]!), g = number(oil[s]!);
+  // بتتضاف للسلة، والبيع بيتم من هناك
+  Future<void> add() async {
+    final lines = <CartLine>[];
+    for (final s in sizes) {
+      if (count[s]! == 0) continue;
+      final v = parseNum(price[s]!.text), g = parseNum(oil[s]!.text);
       if (v == null || v <= 0) return toast(context, 'اكتب سعر $s مل');
       if (g == null || g <= 0) return toast(context, 'اكتب نسبة الزيت لحجم $s مل');
+      lines.add(CartLine(widget.base, s, count[s]!, round2(v), g));
     }
-    setState(() => busy = true);
-    final ok = await send(context, () async {
-      final items = <Map<String, dynamic>>[];
-      for (final s in chosen) {
-        final name = '${widget.base} $s مل';
-        var id = productOf(widget.base, s)?['id'];
-        // أول مرة يتباع الحجم ده: نسجله. السعر المتسجل قبل كده ما بيتغيرش
-        id ??= (await supa.from('products').select('id').eq('name', name).maybeSingle())?['id'];
-        id ??= (await supa
-            .from('products')
-            .insert({
-              'name': name,
-              'base': widget.base,
-              'size': s,
-              'price': number(price[s]!),
-            })
-            .select('id')
-            .single())['id'];
-        items.add({
-          'id': id,
-          'qty': count[s],
-          'price': number(price[s]!),
-          'g': number(oil[s]!),
-        });
-      }
-      await supa.rpc('sell', params: {'p_items': items, 'p_pay': pay});
-    });
+    await addToCart(lines);
     if (!mounted) return;
-    setState(() => busy = false);
-    if (ok) {
-      HapticFeedback.mediumImpact();
-      SystemSound.play(SystemSoundType.click);
-      toast(context, 'تم البيع');
-      Navigator.pop(context);
-    }
+    HapticFeedback.mediumImpact();
+    toast(context, 'اتضافت للسلة');
+    Navigator.pop(context);
   }
 
   Widget step(IconData icon, VoidCallback? onTap) => IconButton.filledTonal(
-      onPressed: busy ? null : onTap, icon: Icon(icon, color: purple));
+      onPressed: onTap, icon: Icon(icon, color: purple));
 
   Widget numberField(String label, String suffix, TextEditingController c) => Expanded(
         child: TextField(
           controller: c,
-          enabled: !busy,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           onChanged: (_) => setState(() {}),
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
@@ -1897,6 +1858,7 @@ class _SalePageState extends State<SalePage> {
           final fav = favOf(n);
           return Scaffold(
             appBar: pageBar(context, 'البيع', actions: [
+              const CartButton(),
               IconButton(
                   onPressed: () => send(
                       context, () => supa.from('names').upsert({'name': n, 'fav': !fav})),
@@ -1921,25 +1883,16 @@ class _SalePageState extends State<SalePage> {
                   style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
               title('حجم العبوة والعدد'),
               for (final s in sizes) sizeRow(s),
-              title('طريقة الدفع'),
-              Row(children: [
-                for (final m in pays)
-                  box(m, pay == m, () => setState(() => pay = m), pay: m),
-              ]),
             ]),
             bottomNavigationBar: SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(58)),
-                  onPressed: busy || bottles == 0 ? null : sell,
-                  icon: const Icon(Icons.check_circle_outline),
+                  onPressed: bottles == 0 ? null : add,
+                  icon: const Icon(Icons.add_shopping_cart),
                   label: Text(
-                      busy
-                          ? 'استنى...'
-                          : bottles == 0
-                              ? 'اختار العدد'
-                              : 'إتمام العملية · ${money(total)}',
+                      bottles == 0 ? 'اختار العدد' : 'إضافة للسلة · ${money(total)}',
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 ),
               ),
@@ -2608,7 +2561,7 @@ class _MonthPageState extends State<MonthPage> {
     try {
       final lines = await supa
           .from('sales')
-          .select('id, bill, product_id, name, qty, amount, grams, pay, seller, created_at')
+          .select('id, bill, product_id, name, qty, amount, grams, pay, split, seller, created_at')
           .eq('bill', bill)
           .order('id', ascending: false);
       if (lines.isEmpty || !mounted) return;
@@ -2682,7 +2635,7 @@ class _MonthPageState extends State<MonthPage> {
           const SizedBox(width: 10),
           Expanded(child: Text(items, style: cairo(14, FontWeight.w700))),
         ]),
-        subtitle: Text('${when(lines.first['created_at'])} · ${lines.first['pay']}',
+        subtitle: Text('${when(lines.first['created_at'])} · ${payLabel(lines)}',
             style: cairo(12, FontWeight.w500, muted)),
         trailing: Text(money(sum(lines)), style: cairo(14, FontWeight.w800)),
       ),
