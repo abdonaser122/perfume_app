@@ -7,6 +7,9 @@ import 'main.dart';
 // الأقسام بمعرّفات ثابتة، والأسماء اللي بيشوفها المستخدم بتتغير من الإعدادات
 const storeTables = {'tuna': 'tuna_items', 'gift': 'gift_items'};
 
+// أحجام التونة (مختلفة عن الزيوت)
+const tunaSizes = [6, 10, 12];
+
 List<Map<String, dynamic>> storeRows(String table) => [
       for (final r in (store.value?[table] ?? []) as List) Map<String, dynamic>.from(r as Map)
     ];
@@ -39,6 +42,8 @@ class _ItemSheetState extends State<ItemSheet> {
   late int? size = widget.row?['size'] as int?;
   bool busy = false;
   String error = '';
+
+  List<int> get sizeOptions => widget.table == 'tuna_items' ? tunaSizes : sizes;
 
   InputDecoration field(String label) => InputDecoration(
         labelText: label,
@@ -117,7 +122,7 @@ class _ItemSheetState extends State<ItemSheet> {
               Text('حجم العبوة', style: cairo(14, FontWeight.w700)),
               const SizedBox(height: 8),
               Wrap(spacing: 8, children: [
-                for (final s in sizes)
+                for (final s in sizeOptions)
                   ChoiceChip(
                     label: Text('$s مل', style: cairo(13, FontWeight.w700)),
                     selected: size == s,
