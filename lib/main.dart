@@ -1469,15 +1469,51 @@ class _SalePageState extends State<SalePage> {
           valueListenable: store,
           builder: (_, __, ___) {
             final p = productOf(widget.base, size);
+            // نفس معادلة الخصم اللي في دالة sell على السيرفر
+            final num oil = p?['g'] ?? size * 2 / 5;
+            final oilText = oil == oil.roundToDouble() ? oil.toInt() : oil;
+            final String? image = (store.value?['images'] ?? {})[widget.base];
+            final bottle = CustomPaint(painter: NameBottle(widget.base));
             return ListView(padding: const EdgeInsets.all(16), children: [
-              Text(widget.base,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+              Row(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    width: 130,
+                    height: 160,
+                    color: lilac,
+                    child: image == null
+                        ? bottle
+                        : Image.network(image,
+                            fit: BoxFit.cover, errorBuilder: (_, __, ___) => bottle),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(widget.base,
+                      style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
+                ),
+              ]),
               const SizedBox(height: 20),
+              const Text('حجم العبوة', style: TextStyle(fontWeight: FontWeight.bold)),
               Row(children: [
                 for (final s in sizes)
-                  box('$s ml', size == s, () => setState(() => size = s)),
+                  box('$s ML', size == s, () => setState(() => size = s)),
               ]),
+              const SizedBox(height: 12),
+              InputDecorator(
+                decoration: InputDecoration(
+                  labelText: 'نسبة الزيت',
+                  filled: true,
+                  fillColor: const Color(0xFFF2F2F2),
+                  suffixIcon: const Icon(Icons.lock_outline),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                child: Text('$oilText ML',
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              ),
               Row(children: [box('هدية', gift, () => setState(() => gift = !gift))]),
               const SizedBox(height: 20),
               Text(
@@ -1492,6 +1528,7 @@ class _SalePageState extends State<SalePage> {
                   onPressed: setPrice,
                   child: Text(p == null ? 'حدد السعر' : 'تعديل السعر')),
               const SizedBox(height: 12),
+              const Text('طريقة الدفع', style: TextStyle(fontWeight: FontWeight.bold)),
               Row(children: [
                 for (final m in pays)
                   box(m, pay == m, () => setState(() => pay = m), pay: m),
@@ -1500,7 +1537,7 @@ class _SalePageState extends State<SalePage> {
               FilledButton(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(60)),
                 onPressed: p == null || busy ? null : () => sell(p),
-                child: Text(busy ? 'استنى...' : 'بيع', style: const TextStyle(fontSize: 22)),
+                child: Text(busy ? 'استنى...' : 'إتمام العملية', style: const TextStyle(fontSize: 22)),
               ),
             ]);
           },
