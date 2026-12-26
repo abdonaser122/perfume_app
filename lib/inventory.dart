@@ -1,13 +1,17 @@
-// صفحة الجرد: فلتر (اليوم / الأسبوع / الشهر) وتلت تابات: زيوت، ازازة، وتاب تعدله براحتك
+// صفحة الجرد: فلتر بالفترة، وتلت تابات، وصفحة الزيوت
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'main.dart';
 
 TextStyle cairo(double size, [FontWeight weight = FontWeight.w400, Color? color]) =>
     GoogleFonts.cairo(fontSize: size, fontWeight: weight, color: color);
 
-// الأيقونات بتتحفظ باسمها، ولازم تفضل const عشان النسخة النهائية تتبني
+// الأيقونات بتتحفظ باسمها، والمعروض في الاختيار بس أول صف
 const invIcons = <String, IconData>{
   'drop': Icons.water_drop,
   'bottle': Icons.liquor,
@@ -26,10 +30,14 @@ const invIcons = <String, IconData>{
   'sun': Icons.wb_sunny,
   'moon': Icons.nightlight_round,
 };
+const pickIcons = ['drop', 'bottle', 'box', 'flower', 'spa', 'star'];
 
 const invColors = [
   0xFF6A2C9B, 0xFF4F46E5, 0xFF1565C0, 0xFF00838F, 0xFF2E7D32, 0xFF9E9D24,
   0xFFB7791F, 0xFFE65100, 0xFFC62828, 0xFFAD1457, 0xFF6D4C41, 0xFF37474F,
+];
+const pickColors = [
+  0xFF6A2C9B, 0xFF4F46E5, 0xFF1565C0, 0xFF00838F, 0xFF2E7D32, 0xFF9E9D24, 0xFFB7791F,
 ];
 
 class InvStyle {
@@ -67,26 +75,46 @@ Map? itemRow(String tab, String name) {
 
 String trim(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
 
-// ---------- الفترة ----------
-
-const periods = ['اليوم', 'الأسبوع', 'الشهر'];
-
-DateTime periodStart(int p) {
-  final now = DateTime.now();
-  if (p == 0) return DateTime(now.year, now.month, now.day);
-  // الأسبوع بيبدأ السبت
-  if (p == 1) return DateTime(now.year, now.month, now.day - (now.weekday + 1) % 7);
-  return DateTime(now.year, now.month);
+num? firstPrice(String n) {
+  for (final size in sizes) {
+    final p = productOf(n, size);
+    if (p != null) return p['price'] as num;
+  }
+  return null;
 }
 
-Future<List<Map<String, dynamic>>> salesSince(DateTime start) async {
+// ---------- الفترة ----------
+
+const periodNames = ['اليوم', 'الأسبوع', 'الشهر', 'أيام'];
+
+// الفترة من أول يوم لحد دلوقتي
+DateTimeRange spanFor(int p, int days, DateTimeRange? custom) {
+  final now = DateTime.now();
+  if (custom != null) {
+    return DateTimeRange(
+        start: custom.start,
+        end: DateTime(custom.end.year, custom.end.month, custom.end.day, 23, 59, 59));
+  }
+  final today = DateTime(now.year, now.month, now.day);
+  final start = switch (p) {
+    0 => today,
+    // الأسبوع بيبدأ السبت
+    1 => today.subtract(Duration(days: (now.weekday + 1) % 7)),
+    2 => DateTime(now.year, now.month),
+    _ => today.subtract(Duration(days: days - 1)),
+  };
+  return DateTimeRange(start: start, end: now);
+}
+
+Future<List<Map<String, dynamic>>> salesBetween(DateTimeRange r) async {
   final all = <Map<String, dynamic>>[];
   // السيرفر بيرجع ١٠٠٠ صف بالكتير في المرة
   while (true) {
     final page = await supa
         .from('sales')
         .select('product_id, name, qty, grams')
-        .gte('created_at', start.toUtc().toIso8601String())
+        .gte('created_at', r.start.toUtc().toIso8601String())
+        .lte('created_at', r.end.toUtc().toIso8601String())
         .order('id')
         .range(all.length, all.length + 999);
     all.addAll(page);
@@ -106,38 +134,89 @@ class StockPage extends StatefulWidget {
 
 class _StockPageState extends State<StockPage> {
   int period = 0;
+  int days = 7;
+  DateTimeRange? custom;
   String tab = 'oil';
+
+  DateTimeRange get span => spanFor(period, days, custom);
+
+  String get label => custom != null
+      ? '${dayKey(custom!.start)}  ←  ${dayKey(custom!.end)}'
+      : period == 3
+          ? 'آخر $days يوم'
+          : periodNames[period];
 
   void openTab(String id) => Navigator.push(
       context,
       MaterialPageRoute(
           builder: (_) => id == 'oil' ? const OilsPage() : ItemsPage(id)));
 
-  Widget periodBar() => Container(
-        padding: const EdgeInsets.all(5),
-        decoration: BoxDecoration(
-            color: const Color(0xFFF4F1F8), borderRadius: BorderRadius.circular(20)),
-        child: Row(children: [
-          for (var i = 0; i < periods.length; i++)
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => period = i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(vertical: 9),
-                  decoration: BoxDecoration(
-                      color: period == i ? purple : Colors.transparent,
-                      borderRadius: BorderRadius.circular(16)),
-                  child: Text(periods[i],
-                      textAlign: TextAlign.center,
-                      style: cairo(15, FontWeight.w700,
-                          period == i ? Colors.white : Colors.black54)),
+  void selectPeriod(int i) => setState(() {
+        period = i;
+        custom = null;
+      });
+
+  Future<void> pickDays() async {
+    final r = await ask(context, 'عدد الأيام', ['عدد الأيام'], numbers: true);
+    if (r == null || !mounted) return;
+    final n = int.tryParse(r[0]);
+    if (n == null || n < 1 || n > 365) return toast(context, 'اكتب رقم من 1 لـ 365');
+    setState(() {
+      days = n;
+      period = 3;
+      custom = null;
+    });
+  }
+
+  Future<void> pickCustom() async {
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now(),
+      initialDateRange: custom,
+      helpText: 'من يوم لحد يوم',
+    );
+    if (r != null && mounted) setState(() => custom = r);
+  }
+
+  Widget periodBar() => Row(children: [
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(
+                color: const Color(0xFFF4F1F8), borderRadius: BorderRadius.circular(20)),
+            child: Row(children: [
+              for (var i = 0; i < periodNames.length; i++)
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => i == 3 ? pickDays() : selectPeriod(i),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      decoration: BoxDecoration(
+                          color: period == i && custom == null ? purple : Colors.transparent,
+                          borderRadius: BorderRadius.circular(16)),
+                      child: Text(
+                          i == 3 && period == 3 && custom == null
+                              ? '$days يوم'
+                              : periodNames[i],
+                          textAlign: TextAlign.center,
+                          style: cairo(14, FontWeight.w700,
+                              period == i && custom == null ? Colors.white : Colors.black54)),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-        ]),
-      );
+            ]),
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton.filledTonal(
+          tooltip: 'من تاريخ لتاريخ',
+          onPressed: pickCustom,
+          icon: Icon(Icons.calendar_month, color: custom != null ? purple : null),
+        ),
+      ]);
 
   Widget tabCard(String id) {
     final s = tabStyle(id);
@@ -175,21 +254,44 @@ class _StockPageState extends State<StockPage> {
     );
   }
 
-  Widget line(String label, String value, Color color, {VoidCallback? onTap}) => Card(
+  Widget line(String text, String value, Color color, {VoidCallback? onTap}) => Card(
         elevation: 0,
         color: color.withAlpha(18),
         child: ListTile(
           onTap: onTap,
-          title: Text(label, style: cairo(15, FontWeight.w600)),
+          title: Text(text, style: cairo(15, FontWeight.w600)),
           trailing: Text(value, style: cairo(15, FontWeight.w800, color)),
         ),
       );
+
+  // صف مقاس الزجاجة: عدد المباع في الفترة، والباقي (بيتزود من المشتريات بس)
+  Widget bottleRow(int size, num sold, num remaining) {
+    final tint = tabStyle('bottle').tint;
+    return Card(
+      elevation: 0,
+      color: tint.withAlpha(18),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(children: [
+          Expanded(child: Text('$size مل', style: cairo(16, FontWeight.w800))),
+          Column(children: [
+            Text('عدد المباع', style: cairo(12, FontWeight.w600, Colors.black54)),
+            Text(trim(sold), style: cairo(20, FontWeight.w900, tint)),
+          ]),
+          const SizedBox(width: 20),
+          Column(children: [
+            Text('الباقي', style: cairo(12, FontWeight.w600, Colors.black54)),
+            Text(trim(remaining), style: cairo(20, FontWeight.w900)),
+          ]),
+        ]),
+      ),
+    );
+  }
 
   // ملخص التاب المختار خلال الفترة
   Widget details(List<Map<String, dynamic>> sales) {
     final s = tabStyle(tab);
     final sold = sales.where((x) => x['product_id'] != null);
-    final when = periods[period];
     final rows = <Widget>[];
 
     if (tab == 'oil') {
@@ -201,7 +303,7 @@ class _StockPageState extends State<StockPage> {
       final list = used.entries.where((e) => e.value > 0).toList()
         ..sort((a, b) => b.value.compareTo(a.value));
       final total = list.fold<num>(0, (a, e) => a + e.value);
-      rows.add(Stat(s.tint, 'الزيت المستهلك - $when', '${trim(total)} جم'));
+      rows.add(Stat(s.tint, 'الزيت المستهلك - $label', '${trim(total)} جم'));
       for (final e in list) {
         rows.add(line(e.key, '${trim(e.value)} جم', s.tint,
             onTap: () => Navigator.push(
@@ -216,9 +318,10 @@ class _StockPageState extends State<StockPage> {
         count[size] = (count[size] ?? 0) + (x['qty'] as num);
       }
       final total = count.values.fold<num>(0, (a, v) => a + v);
-      rows.add(Stat(s.tint, 'الأزايز المتباعة - $when', trim(total)));
-      for (final e in count.entries) {
-        rows.add(line('${e.key} مل', trim(e.value), s.tint));
+      rows.add(Stat(s.tint, 'الأزايز المتباعة - $label', trim(total)));
+      for (final size in sizes) {
+        final remaining = (itemRow('bottle', '$size مل')?['qty'] ?? 0) as num;
+        rows.add(bottleRow(size, count[size] ?? 0, remaining));
       }
     } else {
       final items = _itemRows.where((r) => r['tab'] == tab).toList();
@@ -240,29 +343,19 @@ class _StockPageState extends State<StockPage> {
             periodBar(),
             const SizedBox(height: 16),
             Row(children: [for (final id in tabIds) tabCard(id)]),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                      backgroundColor: s.tint, minimumSize: const Size.fromHeight(48)),
-                  onPressed: () => openTab(tab),
-                  icon: Icon(s.data),
-                  label: Text('فتح ${s.name}', style: cairo(15, FontWeight.w700)),
-                ),
-              ),
-              const SizedBox(width: 8),
+            const SizedBox(height: 4),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
               IconButton.filledTonal(
                 tooltip: 'تعديل التاب',
                 onPressed: () => editSheet(context, tab: tab),
-                icon: const Icon(Icons.edit_outlined),
+                icon: Icon(Icons.edit_outlined, color: s.tint),
               ),
             ]),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             FutureBuilder(
               // مفتاح لكل فترة عشان أرقام فترة ما تظهرش تحت اسم فترة تانية
-              key: ValueKey(period),
-              future: salesSince(periodStart(period)),
+              key: ValueKey('$label-${span.start}'),
+              future: salesBetween(span),
               builder: (_, snap) {
                 if (snap.data != null) return details(snap.data!);
                 if (snap.hasError) return const Center(child: Text('مش قادر أجيب المبيعات'));
@@ -308,21 +401,20 @@ class _OilsPageState extends State<OilsPage> {
   Widget chip(String text) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-            color: Colors.white.withAlpha(45), borderRadius: BorderRadius.circular(20)),
-        child: Text(text, style: cairo(12, FontWeight.w700, Colors.white)),
+            color: Colors.white.withAlpha(230), borderRadius: BorderRadius.circular(20)),
+        child: Text(text, style: cairo(12, FontWeight.w700, minus)),
       );
 
   Widget card(String n) {
     final row = itemRow('oil', n);
-    final tab = tabStyle('oil');
-    final style = InvStyle(n, row?['color'] ?? tab.color, row?['icon'] ?? tab.icon);
+    final tint = Color(row?['color'] ?? tabStyle('oil').color);
     final num grams = oilOf(n);
-    final num price = row?['price'] ?? 0;
+    final price = firstPrice(n);
     final low = grams < 100;
     return Material(
       color: Colors.white,
       elevation: 3,
-      shadowColor: style.tint.withAlpha(60),
+      shadowColor: tint.withAlpha(60),
       borderRadius: BorderRadius.circular(24),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -335,15 +427,17 @@ class _OilsPageState extends State<OilsPage> {
                   gradient: LinearGradient(
                       begin: Alignment.topRight,
                       end: Alignment.bottomLeft,
-                      colors: [style.tint, Color.lerp(style.tint, Colors.white, .35)!])),
-              child: Stack(children: [
-                Center(child: Icon(style.data, size: 52, color: Colors.white)),
+                      colors: [tint.withAlpha(40), Colors.white])),
+              child: Stack(fit: StackFit.expand, children: [
+                Padding(padding: const EdgeInsets.all(12), child: perfumePhoto(n)),
                 PositionedDirectional(
                   top: 2,
                   end: 2,
                   child: IconButton(
-                    onPressed: () => editSheet(context, tab: 'oil', item: n),
-                    icon: const Icon(Icons.edit_outlined, size: 20, color: Colors.white),
+                    tooltip: 'تعديل الاسم والصورة',
+                    onPressed: () => showDialog(
+                        context: context, builder: (_) => OilInfoDialog(n)),
+                    icon: Icon(Icons.edit_outlined, size: 20, color: tint),
                   ),
                 ),
                 if (low)
@@ -359,8 +453,8 @@ class _OilsPageState extends State<OilsPage> {
                   overflow: TextOverflow.ellipsis,
                   style: cairo(14, FontWeight.w800)),
               Text('${trim(grams)} جم',
-                  style: cairo(18, FontWeight.w900, low ? minus : style.tint)),
-              Text(price > 0 ? money(price) : 'من غير سعر',
+                  style: cairo(18, FontWeight.w900, low ? minus : tint)),
+              Text(price != null ? money(price) : 'حدد السعر',
                   style: cairo(12, FontWeight.w600, Colors.black45)),
             ]),
           ),
@@ -374,23 +468,16 @@ class _OilsPageState extends State<OilsPage> {
         valueListenable: store,
         builder: (context, _, __) {
           final s = tabStyle('oil');
-          final all = perfumes;
           final shown =
-              all.where((n) => n.toLowerCase().contains(query.toLowerCase())).toList();
-          final total = all.fold<num>(0, (a, n) => a + oilOf(n));
-          final low = all.where((n) => oilOf(n) < 100).length;
+              perfumes.where((n) => n.toLowerCase().contains(query.toLowerCase())).toList();
           return Scaffold(
             backgroundColor: const Color(0xFFF8F6FB),
-            appBar: AppBar(
-              title: Text(s.name, style: cairo(22, FontWeight.w800)),
-              backgroundColor: const Color(0xFFF8F6FB),
-            ),
+            appBar: pageBar(context, s.name),
             body: CustomScrollView(slivers: [
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-                sliver: SliverList.list(children: [
-                  Stat(s.tint, '${all.length} نوع  •  $low قرب يخلص', '${trim(total)} جم'),
-                  TextField(
+                sliver: SliverToBoxAdapter(
+                  child: TextField(
                     onChanged: (v) => setState(() => query = v),
                     decoration: InputDecoration(
                       hintText: 'ابحث عن زيت',
@@ -402,7 +489,7 @@ class _OilsPageState extends State<OilsPage> {
                           borderSide: BorderSide.none),
                     ),
                   ),
-                ]),
+                ),
               ),
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -411,7 +498,7 @@ class _OilsPageState extends State<OilsPage> {
                       crossAxisCount: 2,
                       mainAxisSpacing: 14,
                       crossAxisSpacing: 14,
-                      mainAxisExtent: 224),
+                      mainAxisExtent: 250),
                   itemCount: shown.length,
                   itemBuilder: (_, i) => card(shown[i]),
                 ),
@@ -423,6 +510,115 @@ class _OilsPageState extends State<OilsPage> {
                 onPressed: () => editSheet(context, tab: 'oil', adding: true)),
           );
         },
+      );
+}
+
+// اسم الزيت وصورته: الاسم بيتغير في كل المكان (المتجر والمبيعات والجرد)
+class OilInfoDialog extends StatefulWidget {
+  final String name;
+  const OilInfoDialog(this.name, {super.key});
+  @override
+  State<OilInfoDialog> createState() => _OilInfoDialogState();
+}
+
+class _OilInfoDialogState extends State<OilInfoDialog> {
+  late final name = TextEditingController(text: widget.name);
+  Uint8List? picked;
+  bool busy = false;
+  String error = '';
+
+  Future<void> pick() async {
+    final file = await ImagePicker()
+        .pickImage(source: ImageSource.gallery, maxWidth: 600, imageQuality: 70);
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    if (mounted) setState(() => picked = bytes);
+  }
+
+  Future<void> save() async {
+    final newName = name.text.trim();
+    if (newName.isEmpty) return setState(() => error = 'اكتب الاسم');
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      if (newName != widget.name) {
+        await supa.rpc('rename_perfume', params: {'p_old': widget.name, 'p_new': newName});
+      }
+      if (picked != null) {
+        final path = '${DateTime.now().microsecondsSinceEpoch}.jpg';
+        await supa.storage.from('perfumes').uploadBinary(path, picked!,
+            fileOptions: const FileOptions(contentType: 'image/jpeg'));
+        final url = supa.storage.from('perfumes').getPublicUrl(path);
+        await supa.from('names').upsert({'name': newName, 'image': url});
+      }
+      try {
+        await reload();
+      } catch (_) {}
+      if (mounted) Navigator.pop(context);
+      return;
+    } on PostgrestException catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'مشكلة في الاتصال، راجع قبل ما تعيد';
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        title: Text('تعديل الزيت', style: cairo(19, FontWeight.w800)),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            GestureDetector(
+              onTap: busy ? null : pick,
+              child: Container(
+                height: 170,
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                    color: const Color(0xFFF6F3FA),
+                    borderRadius: BorderRadius.circular(20)),
+                child: picked != null
+                    ? Image.memory(picked!, fit: BoxFit.contain)
+                    : perfumePhoto(widget.name),
+              ),
+            ),
+            TextButton.icon(
+                onPressed: busy ? null : pick,
+                icon: const Icon(Icons.add_photo_alternate_outlined),
+                label: Text(picked == null ? 'تغيير الصورة' : 'تم اختيار الصورة',
+                    style: cairo(14, FontWeight.w700))),
+            const SizedBox(height: 8),
+            TextField(
+              controller: name,
+              decoration: InputDecoration(
+                labelText: 'اسم الزيت',
+                labelStyle: cairo(14, FontWeight.w600, Colors.black54),
+                filled: true,
+                fillColor: const Color(0xFFF6F3FA),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+              ),
+            ),
+            if (error.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(error,
+                    textAlign: TextAlign.center, style: cairo(13, FontWeight.w700, minus)),
+              ),
+          ]),
+        ),
+        actions: [
+          TextButton(
+              onPressed: busy ? null : () => Navigator.pop(context),
+              child: Text('إلغاء', style: cairo(15))),
+          FilledButton(
+              onPressed: busy ? null : save,
+              child: Text(busy ? 'استنى...' : 'حفظ', style: cairo(15, FontWeight.w800))),
+        ],
       );
 }
 
@@ -460,17 +656,8 @@ class ItemsPage extends StatelessWidget {
         builder: (context, _, __) {
           final s = tabStyle(tab);
           final items = _itemRows.where((r) => r['tab'] == tab).toList();
-
-          Future<void> change(Map r, int by) => send(
-              context,
-              () => supa
-                  .from('inv_items')
-                  .update({'qty': (r['qty'] as num) + by})
-                  .eq('tab', tab)
-                  .eq('name', r['name']));
-
           return Scaffold(
-            appBar: AppBar(title: Text(s.name, style: cairo(22, FontWeight.w800))),
+            appBar: pageBar(context, s.name),
             body: ListView(padding: const EdgeInsets.all(16), children: [
               if (items.isEmpty)
                 Padding(
@@ -488,15 +675,7 @@ class ItemsPage extends StatelessWidget {
                     ),
                     title: Text(r['name'], style: cairo(15, FontWeight.w800)),
                     subtitle: Text(money(r['price']), style: cairo(12)),
-                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      IconButton(
-                          onPressed: (r['qty'] as num) < 1 ? null : () => change(r, -1),
-                          icon: const Icon(Icons.remove_circle_outline)),
-                      Text(trim(r['qty']), style: cairo(17, FontWeight.w900)),
-                      IconButton(
-                          onPressed: () => change(r, 1),
-                          icon: const Icon(Icons.add_circle_outline)),
-                    ]),
+                    trailing: Text(trim(r['qty']), style: cairo(18, FontWeight.w900)),
                   ),
                 ),
             ]),
@@ -506,6 +685,119 @@ class ItemsPage extends StatelessWidget {
                 onPressed: () => editSheet(context, tab: tab, adding: true)),
           );
         },
+      );
+}
+
+// ---------- المشتريات: كل الإضافات من هنا بس ----------
+
+class PurchasesPage extends StatefulWidget {
+  const PurchasesPage({super.key});
+  @override
+  State<PurchasesPage> createState() => _PurchasesPageState();
+}
+
+class _PurchasesPageState extends State<PurchasesPage> {
+  static const kindNames = {'oil': 'زيت', 'bottle': 'ازازة', 'custom': 'صنف'};
+
+  Future<List<Map<String, dynamic>>> log() async => supa
+      .from('purchases')
+      .select()
+      .order('id', ascending: false)
+      .limit(100);
+
+  Future<void> add(String kind, String name, String unit) async {
+    final r = await ask(context, 'إضافة $name', [unit], numbers: true);
+    if (r == null || !mounted) return;
+    final v = num.tryParse(r[0].trim());
+    if (v == null || v <= 0) return toast(context, 'اكتب الكمية صح');
+    final ok = await send(
+        context,
+        () => supa.rpc('add_purchase', params: {
+              'p_kind': kind,
+              'p_name': name,
+              'p_amount': v,
+              'p_by': supa.auth.currentUser?.email ?? '-',
+            }));
+    if (ok && mounted) {
+      toast(context, 'تمت الإضافة');
+      setState(() {});
+    }
+  }
+
+  Widget section(String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+        child: Text(title, style: cairo(18, FontWeight.w800)),
+      );
+
+  Widget tile(String title, String trailing, Color color, VoidCallback onTap) => Card(
+        elevation: 0,
+        color: color.withAlpha(18),
+        child: ListTile(
+          onTap: onTap,
+          leading: Icon(Icons.add_circle_outline, color: color),
+          title: Text(title, style: cairo(15, FontWeight.w700)),
+          trailing: Text(trailing, style: cairo(15, FontWeight.w800, color)),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: pageBar(context, 'المشتريات'),
+        body: ValueListenableBuilder(
+          valueListenable: store,
+          builder: (_, __, ___) {
+            // كل الزيوت والأزايز والأصناف اللي في البرنامج بتظهر هنا تلقائي
+            final oilNames = ((store.value?['oil'] ?? {}) as Map).keys.cast<String>().toList()
+              ..sort();
+            final customs = _itemRows.where((r) => r['tab'] == 'custom').toList();
+            final oilTint = tabStyle('oil').tint;
+            final bottleTint = tabStyle('bottle').tint;
+            final customTint = tabStyle('custom').tint;
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              section('الزيوت'),
+              if (oilNames.isEmpty) Text('مفيش زيوت', style: cairo(14)),
+              for (final n in oilNames)
+                tile(n, '${trim(oilOf(n))} جم', oilTint,
+                    () => add('oil', n, 'الكمية بالجرام')),
+              section('الأزايز'),
+              for (final size in sizes)
+                tile(
+                    '$size مل',
+                    '${trim((itemRow('bottle', '$size مل')?['qty'] ?? 0) as num)} باقي',
+                    bottleTint,
+                    () => add('bottle', '$size مل', 'عدد الأزايز')),
+              section('الأصناف'),
+              if (customs.isEmpty)
+                Text('مفيش أصناف، ضيفها من تاب إضافات في المخزون', style: cairo(14)),
+              for (final r in customs)
+                tile('${r['name']}', trim(r['qty']), customTint,
+                    () => add('custom', '${r['name']}', 'العدد')),
+              section('آخر الإضافات'),
+              FutureBuilder(
+                future: log(),
+                builder: (_, snap) {
+                  if (snap.hasError) return Text('مش قادر أجيب الإضافات', style: cairo(14));
+                  final list = snap.data;
+                  if (list == null) return const Center(child: CircularProgressIndicator());
+                  if (list.isEmpty) return Text('لسه مفيش إضافات', style: cairo(14));
+                  return Column(children: [
+                    for (final e in list)
+                      Card(
+                        elevation: 0,
+                        child: ListTile(
+                          title: Text('${kindNames[e['kind']]} · ${e['name']}',
+                              style: cairo(14, FontWeight.w700)),
+                          subtitle: Text(when(e['created_at']), style: cairo(12)),
+                          trailing: Text('+${trim(e['amount'])}',
+                              style: cairo(16, FontWeight.w900, const Color(0xFF1B8A4B))),
+                        ),
+                      ),
+                  ]);
+                },
+              ),
+            ]);
+          },
+        ),
       );
 }
 
@@ -543,6 +835,12 @@ class _EditSheetState extends State<EditSheet> {
   late final price =
       TextEditingController(text: row == null ? '' : trim(row!['price']));
   late final qty = TextEditingController(text: row == null ? '' : trim(row!['qty']));
+  // أسعار الزيت لكل حجم، بتتحفظ في المنتجات زي المتجر
+  late final sizePrices = {
+    for (final s in sizes)
+      s: TextEditingController(
+          text: widget.item == null ? '' : '${productOf(widget.item!, s)?['price'] ?? ''}')
+  };
   bool busy = false;
   String error = '';
 
@@ -568,33 +866,71 @@ class _EditSheetState extends State<EditSheet> {
 
   void save() {
     final n = name.text.trim();
-    if (n.isEmpty) return setState(() => error = 'اكتب الاسم');
     if (isTab) {
+      if (n.isEmpty) return setState(() => error = 'اكتب الاسم');
       run(() => supa
           .from('inv_tabs')
           .upsert({'id': widget.tab, 'name': n, 'color': color, 'icon': icon}));
       return;
     }
+
+    if (isOil) {
+      final base = widget.adding ? n : widget.item!;
+      if (base.isEmpty) return setState(() => error = 'اكتب اسم الزيت');
+      if (widget.adding && perfumes.any((x) => x.toLowerCase() == base.toLowerCase())) {
+        return setState(() => error = 'الزيت ده متسجل قبل كده');
+      }
+      final values = <int, num>{};
+      for (final s in sizes) {
+        final text = sizePrices[s]!.text.trim();
+        if (text.isEmpty) continue;
+        final v = num.tryParse(text);
+        if (v == null || v <= 0) return setState(() => error = 'السعر غير صحيح');
+        values[s] = v;
+      }
+      run(() async {
+        if (widget.adding) {
+          await supa.from('names').upsert({'name': base});
+          await supa.rpc('add_oil', params: {'p_base': base, 'p_grams': 0});
+        }
+        await supa.from('inv_items').upsert({
+          'tab': 'oil',
+          'name': base,
+          'color': color,
+          'icon': icon,
+          'price': 0,
+          'qty': 0,
+        });
+        for (final e in values.entries) {
+          final p = productOf(base, e.key);
+          if (p == null) {
+            await supa.from('products').insert({
+              'name': '$base ${e.key} مل',
+              'base': base,
+              'size': e.key,
+              'price': e.value,
+            });
+          } else if (p['price'] != e.value) {
+            await supa.from('products').update({'price': e.value}).eq('id', p['id']);
+          }
+        }
+      });
+      return;
+    }
+
+    if (n.isEmpty) return setState(() => error = 'اكتب الاسم');
     final p = price.text.trim().isEmpty ? 0 : num.tryParse(price.text.trim());
     final q = qty.text.trim().isEmpty ? 0 : num.tryParse(qty.text.trim());
     if (p == null || p < 0) return setState(() => error = 'السعر غير صحيح');
     if (q == null || q < 0) return setState(() => error = 'العدد غير صحيح');
-    final data = {'tab': widget.tab, 'name': n, 'color': color, 'icon': icon, 'price': p};
-
-    if (isOil) {
-      if (widget.adding && perfumes.any((x) => x.toLowerCase() == n.toLowerCase())) {
-        return setState(() => error = 'الزيت ده متسجل قبل كده');
-      }
-      run(() async {
-        if (widget.adding) {
-          await supa.from('names').upsert({'name': n});
-          await supa.rpc('add_oil', params: {'p_base': n, 'p_grams': 0});
-        }
-        await supa.from('inv_items').upsert(data);
-      });
-      return;
-    }
-    data['qty'] = q;
+    final data = {
+      'tab': widget.tab,
+      'name': n,
+      'color': color,
+      'icon': icon,
+      'price': p,
+      'qty': q,
+    };
     run(() => widget.adding
         ? supa.from('inv_items').insert(data)
         : supa.from('inv_items').update(data).eq('tab', widget.tab).eq('name', widget.item!));
@@ -629,7 +965,7 @@ class _EditSheetState extends State<EditSheet> {
             Text('اللون', style: cairo(14, FontWeight.w700)),
             const SizedBox(height: 8),
             Wrap(spacing: 12, runSpacing: 12, children: [
-              for (final c in invColors)
+              for (final c in pickColors)
                 GestureDetector(
                   onTap: () => setState(() => color = c),
                   child: CircleAvatar(
@@ -643,29 +979,40 @@ class _EditSheetState extends State<EditSheet> {
             Text('الأيقونة', style: cairo(14, FontWeight.w700)),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final e in invIcons.entries)
+              for (final k in pickIcons)
                 GestureDetector(
-                  onTap: () => setState(() => icon = e.key),
+                  onTap: () => setState(() => icon = k),
                   child: CircleAvatar(
                     radius: 22,
-                    backgroundColor: icon == e.key ? Color(color) : const Color(0xFFF1EEF5),
-                    child: Icon(e.value,
-                        color: icon == e.key ? Colors.white : Colors.black54),
+                    backgroundColor: icon == k ? Color(color) : const Color(0xFFF1EEF5),
+                    child: Icon(invIcons[k],
+                        color: icon == k ? Colors.white : Colors.black54),
                   ),
                 ),
             ]),
             const SizedBox(height: 16),
-            // اسم الزيت الموجود بيتغير من تعديل العطر في المتجر
-            if (!isOil || widget.adding)
-              TextField(
-                  controller: name, decoration: field(isOil ? 'اسم الزيت' : 'الاسم')),
-            if (!isTab) ...[
-              const SizedBox(height: 10),
-              TextField(
-                  controller: price,
+            if (isOil) ...[
+              if (widget.adding) ...[
+                TextField(controller: name, decoration: field('اسم الزيت')),
+                const SizedBox(height: 10),
+              ],
+              for (final s in sizes) ...[
+                TextField(
+                  controller: sizePrices[s],
                   keyboardType: TextInputType.number,
-                  decoration: field('السعر')),
-              if (!isOil) ...[
+                  decoration: field('سعر $s مل'),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ] else ...[
+              if (!isTab) TextField(controller: name, decoration: field('الاسم')),
+              if (isTab) TextField(controller: name, decoration: field('اسم التاب')),
+              if (!isTab) ...[
+                const SizedBox(height: 10),
+                TextField(
+                    controller: price,
+                    keyboardType: TextInputType.number,
+                    decoration: field('السعر')),
                 const SizedBox(height: 10),
                 TextField(
                     controller: qty,

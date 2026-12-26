@@ -475,6 +475,108 @@ class _LoginState extends State<Login> {
       );
 }
 
+// الشريط العلوي: صورة المستخدم على الشمال، وجنبها الترحيب والاسم، والزرار على اليمين
+class PageHeader extends StatelessWidget {
+  final Widget action;
+  final bool offline;
+  const PageHeader({super.key, required this.action, this.offline = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final meta = supa.auth.currentUser?.userMetadata ?? {};
+    final email = supa.auth.currentUser?.email ?? '';
+    final name = meta['name'] ?? userName(email);
+    final String? avatar = meta['avatar'];
+    final greet = DateTime.now().hour < 12 ? 'صباح الخير' : 'مساء الخير';
+    // LTR عشان الصورة تفضل على الشمال فعلاً، والكلام جوه بيفضل عربي
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 12, 8),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: const [
+              BoxShadow(color: Color(0x14000000), blurRadius: 14, offset: Offset(0, 4))
+            ],
+          ),
+          child: Row(children: [
+            CircleAvatar(
+              radius: 24,
+              backgroundColor: lilac,
+              backgroundImage: avatar == null ? null : NetworkImage(avatar),
+              child: avatar == null ? Icon(Icons.person, color: purple) : null,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(greet, style: cairo(13, FontWeight.w500, Colors.black54)),
+                    Text('أهلاً، $name',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: cairo(17, FontWeight.w800)),
+                    if (offline)
+                      Text('مفيش اتصال', style: cairo(11, FontWeight.w700, minus)),
+                  ],
+                ),
+              ),
+            ),
+            action,
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+// الشريط اللي فوق كل صفحة: الهيدر، وبعده عنوان الصفحة لو فيه
+PreferredSizeWidget pageBar(BuildContext context, String title,
+    {List<Widget> actions = const [],
+    bool back = true,
+    bool busy = false,
+    bool offline = false,
+    VoidCallback? onMenu,
+    VoidCallback? onRefresh}) {
+  final top = MediaQuery.of(context).padding.top;
+  final hasTitle = title.isNotEmpty;
+  final Widget action = onMenu != null
+      ? Row(mainAxisSize: MainAxisSize.min, children: [
+          if (onRefresh != null)
+            IconButton(onPressed: onRefresh, icon: const Icon(Icons.refresh)),
+          IconButton(onPressed: onMenu, icon: const Icon(Icons.menu, size: 30)),
+        ])
+      : back
+          ? IconButton(
+              onPressed: () => Navigator.maybePop(context),
+              icon: const Icon(Icons.arrow_forward))
+          : const SizedBox.shrink();
+  return PreferredSize(
+    preferredSize: Size.fromHeight(top + 84 + (hasTitle ? 48 : 0) + (busy ? 4 : 0)),
+    child: Padding(
+      padding: EdgeInsets.only(top: top),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        PageHeader(action: action, offline: offline),
+        if (hasTitle)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 12, 0),
+            child: Row(children: [
+              Expanded(child: Text(title, style: cairo(22, FontWeight.w900))),
+              ...actions,
+            ]),
+          ),
+        if (busy) const LinearProgressIndicator(minHeight: 4),
+      ]),
+    ),
+  );
+}
+
 class Shell extends StatefulWidget {
   const Shell({super.key});
   @override
@@ -485,6 +587,7 @@ class _ShellState extends State<Shell> {
   int tab = 0;
   bool offline = false;
   Timer? timer;
+  final scaffoldKey = GlobalKey<ScaffoldState>();
 
   Future<void> refresh() async {
     var failed = false;
@@ -545,15 +648,15 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['المتجر', 'الجرد', 'المصاريف'];
     return Scaffold(
+      key: scaffoldKey,
       // القايمة بتطلع من اليمين، وتقدر تسحبها من نص الشاشة
       drawer: SideMenu(tab: tab, onTab: (i) => setState(() => tab = i)),
       drawerEdgeDragWidth: MediaQuery.of(context).size.width / 2,
-      appBar: AppBar(
-        title: Text(offline ? '${titles[tab]} (مفيش اتصال)' : titles[tab]),
-        actions: [IconButton(onPressed: refresh, icon: const Icon(Icons.refresh))],
-      ),
+      appBar: pageBar(context, '',
+          offline: offline,
+          onMenu: () => scaffoldKey.currentState?.openDrawer(),
+          onRefresh: refresh),
       body: ValueListenableBuilder(
         valueListenable: store,
         builder: (_, value, __) {
@@ -572,7 +675,7 @@ class _ShellState extends State<Shell> {
 const barColor = Color(0xFF241A5E);
 const barItems = [
   (Icons.storefront_outlined, 'متجر'),
-  (Icons.inventory_2_outlined, 'جرد'),
+  (Icons.inventory_2_outlined, 'المخزون'),
   (Icons.payments_outlined, 'مصاريف'),
 ];
 
@@ -765,7 +868,8 @@ class _SideMenuState extends State<SideMenu> {
             child: ListView(padding: EdgeInsets.zero, children: [
               tabItem(Icons.storefront_outlined, 'متجر', 0),
               tabItem(Icons.payments_outlined, 'مصاريف', 2),
-              tabItem(Icons.inventory_2_outlined, 'الجرد', 1),
+              tabItem(Icons.inventory_2_outlined, 'المخزون', 1),
+              item(Icons.shopping_cart_outlined, 'المشتريات', () => open(const PurchasesPage())),
               const Divider(color: Colors.white24),
               item(Icons.notifications_outlined, 'التنبيهات', () => open(const AlertsPage()),
                   badge: alertsOn ? lowOil.length : 0),
@@ -803,7 +907,7 @@ class AlertsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('التنبيهات')),
+        appBar: pageBar(context, 'التنبيهات'),
         body: ValueListenableBuilder(
           valueListenable: store,
           builder: (_, __, ___) => ListView(padding: const EdgeInsets.all(16), children: [
@@ -963,14 +1067,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final String? avatar = meta['avatar'];
     return Scaffold(
       backgroundColor: const Color(0xFFF3F3FC),
-      appBar: AppBar(
-        title: const Text('الإعدادات'),
-        backgroundColor: const Color(0xFFF3F3FC),
-        bottom: busy
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(4), child: LinearProgressIndicator())
-            : null,
-      ),
+      appBar: pageBar(context, 'الإعدادات', busy: busy),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Card(
           margin: EdgeInsets.zero,
@@ -1090,7 +1187,7 @@ class _UsersPageState extends State<UsersPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('المستخدمين')),
+        appBar: pageBar(context, 'المستخدمين'),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           if (busy) const LinearProgressIndicator(),
           TextField(
@@ -1618,7 +1715,7 @@ class _SalePageState extends State<SalePage> {
           final fav = favOf(n);
           final price = gift ? money(0) : p == null ? '—' : money(p['price']);
           return Scaffold(
-            appBar: AppBar(title: const Text('البيع'), actions: [
+            appBar: pageBar(context, 'البيع', actions: [
               IconButton(
                   onPressed: () => send(
                       context, () => supa.from('names').upsert({'name': n, 'fav': !fav})),
@@ -1769,9 +1866,7 @@ class ExpenseSheet extends StatefulWidget {
 class _ExpenseSheetState extends State<ExpenseSheet> {
   final amount = TextEditingController();
   final item = TextEditingController();
-  // اسم المستخدم الحالي، وممكن يتغير لو حد تاني هو اللي خد الفلوس
-  late final by = TextEditingController(
-      text: '${supa.auth.currentUser?.userMetadata?['name'] ?? userName(supa.auth.currentUser?.email ?? '')}');
+  final voucher = TextEditingController();
   String pay = pays.first;
   bool busy = false;
   String error = '';
@@ -1779,17 +1874,19 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
   Future<void> save() async {
     final v = num.tryParse(amount.text.trim());
     final name = item.text.trim();
-    final who = by.text.trim();
     if (v == null || v <= 0) return setState(() => error = 'اكتب القيمة صح');
     if (name.isEmpty) return setState(() => error = 'اكتب البند');
-    if (who.isEmpty) return setState(() => error = 'اكتب مين اللي خصم الفلوس');
+    // لو السند فاضي بنحط اسمك، عشان الحركة تفضل متسجلة باسم حد
+    final sanad = voucher.text.trim().isEmpty
+        ? userName(supa.auth.currentUser?.email ?? '-')
+        : voucher.text.trim();
     setState(() {
       busy = true;
       error = '';
     });
     try {
       await supa.rpc('add_expense',
-          params: {'p_name': name, 'p_amount': v, 'p_by': who, 'p_pay': pay});
+          params: {'p_name': name, 'p_amount': v, 'p_by': sanad, 'p_pay': pay});
       try {
         await reload();
       } catch (_) {}
@@ -1803,54 +1900,137 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
     if (mounted) setState(() => busy = false);
   }
 
-  InputDecoration field(String label, IconData icon) => InputDecoration(
+  InputDecoration field(String label, IconData icon, {String? hint}) => InputDecoration(
         labelText: label,
+        hintText: hint,
+        labelStyle: cairo(14, FontWeight.w600, Colors.black54),
         prefixIcon: Icon(icon, color: purple),
         filled: true,
         fillColor: const Color(0xFFF6F3FA),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+            borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
       );
+
+  // زرار طريقة الدفع: أيقونة في دايرة، والمختار بيتملى بلون البنك
+  Widget payTile(String m) {
+    final selected = pay == m;
+    final tint = payIcons[m]!.$2;
+    return GestureDetector(
+      onTap: () => setState(() => pay = m),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+        decoration: BoxDecoration(
+            color: selected ? tint : const Color(0xFFF6F3FA),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: selected ? tint : Colors.transparent, width: 2)),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          CircleAvatar(
+            radius: 18,
+            backgroundColor: selected ? Colors.white : Colors.white,
+            child: payIcon(m, tint),
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            child: Text(m,
+                style: cairo(13, FontWeight.w700, selected ? Colors.white : Colors.black87)),
+          ),
+        ]),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
         child: SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('مصروف', textAlign: TextAlign.center, style: cairo(22, FontWeight.w800)),
-              const SizedBox(height: 16),
-              TextField(
-                controller: amount,
-                autofocus: true,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                textAlign: TextAlign.center,
-                style: cairo(28, FontWeight.w900, minus),
-                decoration: field('القيمة', Icons.payments_outlined),
+              Row(children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                      color: minus.withAlpha(28), shape: BoxShape.circle),
+                  child: const Icon(Icons.remove_circle_outline, color: minus),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('مصروف جديد', style: cairo(20, FontWeight.w900)),
+                    Text('هيتخصم من الخزنة', style: cairo(13, FontWeight.w500, Colors.black54)),
+                  ]),
+                ),
+              ]),
+              const SizedBox(height: 18),
+              // القيمة في كارت كبير عشان تبان أول حاجة
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                decoration: BoxDecoration(
+                    color: minus.withAlpha(16), borderRadius: BorderRadius.circular(24)),
+                child: Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: amount,
+                      autofocus: true,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      textAlign: TextAlign.center,
+                      style: cairo(38, FontWeight.w900, minus),
+                      decoration: InputDecoration(
+                        border: InputBorder.none,
+                        hintText: '0',
+                        hintStyle: cairo(38, FontWeight.w900, minus.withAlpha(90)),
+                      ),
+                    ),
+                  ),
+                  Text('ج.م', style: cairo(18, FontWeight.w800, minus)),
+                ]),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 18),
+              Text('الدفع من', style: cairo(14, FontWeight.w700, Colors.black54)),
+              const SizedBox(height: 8),
               Row(children: [
                 for (final m in pays)
-                  box(m, pay == m, () => setState(() => pay = m), pay: m),
+                  Expanded(child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: payTile(m),
+                  )),
               ]),
-              const SizedBox(height: 10),
-              TextField(controller: item, decoration: field('البند', Icons.receipt_long)),
-              const SizedBox(height: 10),
+              const SizedBox(height: 18),
               TextField(
-                  controller: by,
-                  decoration: field('مين اللي خصم الفلوس', Icons.person_outline)),
+                controller: item,
+                decoration: field('البند', Icons.receipt_long_outlined),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: voucher,
+                decoration: field('السند', Icons.confirmation_number_outlined,
+                    hint: 'رقم أو اسم السند (اختياري)'),
+              ),
               if (error.isNotEmpty)
-                Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(error,
-                        textAlign: TextAlign.center,
-                        style: cairo(13, FontWeight.w700, minus))),
-              const SizedBox(height: 16),
-              FilledButton(
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-                onPressed: busy ? null : save,
-                child: Text(busy ? 'استنى...' : 'حفظ', style: cairo(17, FontWeight.w800)),
+                Container(
+                  margin: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                      color: minus.withAlpha(20), borderRadius: BorderRadius.circular(12)),
+                  child: Text(error,
+                      textAlign: TextAlign.center,
+                      style: cairo(13, FontWeight.w700, minus)),
+                ),
+              const SizedBox(height: 20),
+              SizedBox(
+                height: 56,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: purple, shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18))),
+                  onPressed: busy ? null : save,
+                  icon: const Icon(Icons.check_rounded),
+                  label: Text(busy ? 'استنى...' : 'حفظ المصروف',
+                      style: cairo(17, FontWeight.w800)),
+                ),
               ),
             ]),
           ),
@@ -2037,7 +2217,7 @@ class PayPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(pay)),
+        appBar: pageBar(context, pay),
         body: ValueListenableBuilder(
           valueListenable: store,
           builder: (_, __, ___) {
@@ -2098,15 +2278,6 @@ class MonthPage extends StatelessWidget {
         .order('created_at', ascending: false);
   }
 
-  Future<void> addOil(BuildContext context) async {
-    final r = await ask(context, 'إضافة زيت', ['الجرامات'], numbers: true);
-    if (r == null || !context.mounted) return;
-    final g = num.tryParse(r[0]);
-    if (g == null || g <= 0) return toast(context, 'الوزن غير صحيح');
-    await send(context,
-        () => supa.rpc('add_oil', params: {'p_base': base, 'p_grams': g}));
-  }
-
   Future<void> cancel(BuildContext context, Map s) async {
     final yes = await showDialog<bool>(
       context: context,
@@ -2121,7 +2292,7 @@ class MonthPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(base)),
+        appBar: pageBar(context, base),
         body: ValueListenableBuilder(
           valueListenable: store,
           builder: (_, __, ___) => FutureBuilder(
@@ -2135,8 +2306,6 @@ class MonthPage extends StatelessWidget {
               return ListView(padding: const EdgeInsets.all(16), children: [
                 Text('الوزن المتبقي: ${oilOf(base)} جم',
                     style: const TextStyle(fontSize: 20)),
-                TextButton(
-                    onPressed: () => addOil(context), child: const Text('إضافة زيت')),
                 Text('من أول الشهر: $count عبوة  |  $grams جم  |  ${money(sum(sales))}',
                     style: const TextStyle(fontSize: 16, color: purple)),
                 const Divider(),
