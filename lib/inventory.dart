@@ -725,6 +725,22 @@ class _PurchasesPageState extends State<PurchasesPage> {
   }
 
   int tab = 0;
+  String query = '';
+
+  // تاب تفاصيل العطر: أسعار الأحجام وكمية الزيت. من غير اسم يبقى عطر جديد
+  Future<void> openPerfume([String? name]) async {
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (_) => PerfumeSheet(name),
+    );
+    if (ok == true && mounted) {
+      toast(context, 'تم الحفظ');
+      setState(() {});
+    }
+  }
 
   Widget section(String title) => Padding(
         padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
@@ -826,26 +842,46 @@ class _PurchasesPageState extends State<PurchasesPage> {
           valueListenable: store,
           builder: (_, __, ___) {
             // كل الزيوت والأزايز والأصناف اللي في البرنامج بتظهر هنا تلقائي
-            final oilNames = ((store.value?['oil'] ?? {}) as Map).keys.cast<String>().toList()
+            final allNames = <String>{
+              ...perfumes,
+              ...((store.value?['oil'] ?? {}) as Map).keys.cast<String>(),
+            }.toList()
               ..sort();
+            final oilNames = allNames
+                .where((n) => n.toLowerCase().contains(query.toLowerCase()))
+                .toList();
             final customs = _itemRows.where((r) => r['tab'] == 'custom').toList();
             final oilTint = tabStyle('oil').tint;
             final bottleTint = tabStyle('bottle').tint;
             final customTint = tabStyle('custom').tint;
 
             final Widget content = switch (tab) {
-              0 => oilNames.isEmpty
-                  ? empty('مفيش زيوت')
-                  : grid([
-                      for (final n in oilNames)
-                        gridCard(
-                          title: n,
-                          sub: '${trim(oilOf(n))} جم',
-                          color: oilTint,
-                          child: perfumePhoto(n),
-                          onTap: () => add('oil', n, 'الكمية بالجرام'),
-                        ),
-                    ]),
+              0 => Column(children: [
+                  TextFormField(
+                    initialValue: query,
+                    onChanged: (v) => setState(() => query = v),
+                    decoration: const InputDecoration(
+                        hintText: 'ابحث عن عطر', prefixIcon: Icon(Icons.search)),
+                  ),
+                  const SizedBox(height: 12),
+                  grid([
+                    gridCard(
+                      title: 'عطر جديد',
+                      sub: 'إضافة',
+                      color: oilTint,
+                      child: Icon(Icons.add, size: 72, color: oilTint),
+                      onTap: () => openPerfume(),
+                    ),
+                    for (final n in oilNames)
+                      gridCard(
+                        title: n,
+                        sub: '${trim(oilOf(n))} جم',
+                        color: oilTint,
+                        child: perfumePhoto(n),
+                        onTap: () => openPerfume(n),
+                      ),
+                  ]),
+                ]),
               1 => grid([
                   for (final size in sizes)
                     gridCard(
@@ -1143,4 +1179,112 @@ class _EditSheetState extends State<EditSheet> {
       ),
     );
   }
+}
+
+class PerfumeSheet extends StatefulWidget {
+  final String? name;
+  const PerfumeSheet(this.name, {super.key});
+  @override
+  State<PerfumeSheet> createState() => _PerfumeSheetState();
+}
+
+class _PerfumeSheetState extends State<PerfumeSheet> {
+  late final name = TextEditingController(text: widget.name ?? '');
+  late final prices = {
+    for (final size in sizes)
+      size: TextEditingController(
+          text: widget.name == null ? '' : '${productOf(widget.name!, size)?['price'] ?? ''}')
+  };
+  final grams = TextEditingController();
+  bool busy = false;
+
+  @override
+  void dispose() {
+    name.dispose();
+    grams.dispose();
+    for (final c in prices.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    final base = name.text.trim();
+    if (base.isEmpty) return toast(context, 'اكتب اسم العطر');
+    if (widget.name == null && perfumes.contains(base)) {
+      return toast(context, 'العطر موجود قبل كده');
+    }
+    // الخانة الفاضية معناها من غير تغيير
+    final values = <int, num>{};
+    for (final size in sizes) {
+      final text = prices[size]!.text.trim();
+      if (text.isEmpty) continue;
+      final v = num.tryParse(text);
+      if (v == null || v <= 0) return toast(context, 'سعر $size مل غير صحيح');
+      values[size] = v;
+    }
+    final g = grams.text.trim().isEmpty ? 0 : num.tryParse(grams.text.trim());
+    if (g == null || g < 0) return toast(context, 'الكمية غير صحيحة');
+
+    setState(() => busy = true);
+    final ok = await send(context, () async {
+      if (widget.name == null) await supa.from('names').insert({'name': base});
+      for (final e in values.entries) {
+        final p = productOf(base, e.key);
+        if (p == null) {
+          await supa.from('products').insert({
+            'name': '$base ${e.key} مل',
+            'base': base,
+            'size': e.key,
+            'price': e.value,
+          });
+        } else if (p['price'] != e.value) {
+          await supa.from('products').update({'price': e.value}).eq('id', p['id']);
+        }
+      }
+      if (g > 0) {
+        await supa.rpc('add_purchase', params: {
+          'p_kind': 'oil',
+          'p_name': base,
+          'p_amount': g,
+          'p_by': supa.auth.currentUser?.email ?? '-',
+        });
+      }
+    });
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (ok) Navigator.pop(context, true);
+  }
+
+  Widget field(TextEditingController c, String label, {bool numbers = true}) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: TextField(
+          controller: c,
+          keyboardType:
+              numbers ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(widget.name ?? 'عطر جديد',
+              textAlign: TextAlign.center, style: cairo(19, FontWeight.w800)),
+          const SizedBox(height: 14),
+          if (widget.name == null) field(name, 'اسم العطر', numbers: false),
+          for (final size in sizes) field(prices[size]!, 'سعر $size مل (ج.م)'),
+          field(
+              grams,
+              widget.name == null
+                  ? 'كمية الزيت بالجرام'
+                  : 'إضافة زيت بالجرام (الموجود ${trim(oilOf(widget.name!))})'),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+            onPressed: busy ? null : save,
+            child: Text(busy ? 'استنى...' : 'حفظ', style: cairo(16, FontWeight.w800, Colors.white)),
+          ),
+        ]),
+      );
 }
