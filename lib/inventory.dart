@@ -472,10 +472,7 @@ class _OilsPageState extends State<OilsPage> {
               perfumes.where((n) => n.toLowerCase().contains(query.toLowerCase())).toList();
           return Scaffold(
             backgroundColor: const Color(0xFFF8F6FB),
-            appBar: AppBar(
-              title: Text(s.name, style: cairo(22, FontWeight.w800)),
-              backgroundColor: const Color(0xFFF8F6FB),
-            ),
+            appBar: pageBar(context, s.name),
             body: CustomScrollView(slivers: [
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
@@ -660,7 +657,7 @@ class ItemsPage extends StatelessWidget {
           final s = tabStyle(tab);
           final items = _itemRows.where((r) => r['tab'] == tab).toList();
           return Scaffold(
-            appBar: AppBar(title: Text(s.name, style: cairo(22, FontWeight.w800))),
+            appBar: pageBar(context, s.name),
             body: ListView(padding: const EdgeInsets.all(16), children: [
               if (items.isEmpty)
                 Padding(
@@ -745,7 +742,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text('المشتريات', style: cairo(22, FontWeight.w800))),
+        appBar: pageBar(context, 'المشتريات'),
         body: ValueListenableBuilder(
           valueListenable: store,
           builder: (_, __, ___) {

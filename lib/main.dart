@@ -475,6 +475,108 @@ class _LoginState extends State<Login> {
       );
 }
 
+// الشريط العلوي: صورة المستخدم على الشمال، وجنبها الترحيب والاسم، والزرار على اليمين
+class PageHeader extends StatelessWidget {
+  final Widget action;
+  final bool offline;
+  const PageHeader({super.key, required this.action, this.offline = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final meta = supa.auth.currentUser?.userMetadata ?? {};
+    final email = supa.auth.currentUser?.email ?? '';
+    final name = meta['name'] ?? userName(email);
+    final String? avatar = meta['avatar'];
+    final greet = DateTime.now().hour < 12 ? 'صباح الخير' : 'مساء الخير';
+    // LTR عشان الصورة تفضل على الشمال فعلاً، والكلام جوه بيفضل عربي
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 12, 8),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: const [
+              BoxShadow(color: Color(0x14000000), blurRadius: 14, offset: Offset(0, 4))
+            ],
+          ),
+          child: Row(children: [
+            CircleAvatar(
+              radius: 24,
+              backgroundColor: lilac,
+              backgroundImage: avatar == null ? null : NetworkImage(avatar),
+              child: avatar == null ? Icon(Icons.person, color: purple) : null,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(greet, style: cairo(13, FontWeight.w500, Colors.black54)),
+                    Text('أهلاً، $name',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: cairo(17, FontWeight.w800)),
+                    if (offline)
+                      Text('مفيش اتصال', style: cairo(11, FontWeight.w700, minus)),
+                  ],
+                ),
+              ),
+            ),
+            action,
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+// الشريط اللي فوق كل صفحة: الهيدر، وبعده عنوان الصفحة لو فيه
+PreferredSizeWidget pageBar(BuildContext context, String title,
+    {List<Widget> actions = const [],
+    bool back = true,
+    bool busy = false,
+    bool offline = false,
+    VoidCallback? onMenu,
+    VoidCallback? onRefresh}) {
+  final top = MediaQuery.of(context).padding.top;
+  final hasTitle = title.isNotEmpty;
+  final Widget action = onMenu != null
+      ? Row(mainAxisSize: MainAxisSize.min, children: [
+          if (onRefresh != null)
+            IconButton(onPressed: onRefresh, icon: const Icon(Icons.refresh)),
+          IconButton(onPressed: onMenu, icon: const Icon(Icons.menu, size: 30)),
+        ])
+      : back
+          ? IconButton(
+              onPressed: () => Navigator.maybePop(context),
+              icon: const Icon(Icons.arrow_forward))
+          : const SizedBox.shrink();
+  return PreferredSize(
+    preferredSize: Size.fromHeight(top + 84 + (hasTitle ? 48 : 0) + (busy ? 4 : 0)),
+    child: Padding(
+      padding: EdgeInsets.only(top: top),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        PageHeader(action: action, offline: offline),
+        if (hasTitle)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 12, 0),
+            child: Row(children: [
+              Expanded(child: Text(title, style: cairo(22, FontWeight.w900))),
+              ...actions,
+            ]),
+          ),
+        if (busy) const LinearProgressIndicator(minHeight: 4),
+      ]),
+    ),
+  );
+}
+
 class Shell extends StatefulWidget {
   const Shell({super.key});
   @override
@@ -485,6 +587,7 @@ class _ShellState extends State<Shell> {
   int tab = 0;
   bool offline = false;
   Timer? timer;
+  final scaffoldKey = GlobalKey<ScaffoldState>();
 
   Future<void> refresh() async {
     var failed = false;
@@ -545,15 +648,15 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['المتجر', 'المخزون', 'المصاريف'];
     return Scaffold(
+      key: scaffoldKey,
       // القايمة بتطلع من اليمين، وتقدر تسحبها من نص الشاشة
       drawer: SideMenu(tab: tab, onTab: (i) => setState(() => tab = i)),
       drawerEdgeDragWidth: MediaQuery.of(context).size.width / 2,
-      appBar: AppBar(
-        title: Text(offline ? '${titles[tab]} (مفيش اتصال)' : titles[tab]),
-        actions: [IconButton(onPressed: refresh, icon: const Icon(Icons.refresh))],
-      ),
+      appBar: pageBar(context, '',
+          offline: offline,
+          onMenu: () => scaffoldKey.currentState?.openDrawer(),
+          onRefresh: refresh),
       body: ValueListenableBuilder(
         valueListenable: store,
         builder: (_, value, __) {
@@ -804,7 +907,7 @@ class AlertsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('التنبيهات')),
+        appBar: pageBar(context, 'التنبيهات'),
         body: ValueListenableBuilder(
           valueListenable: store,
           builder: (_, __, ___) => ListView(padding: const EdgeInsets.all(16), children: [
@@ -964,14 +1067,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final String? avatar = meta['avatar'];
     return Scaffold(
       backgroundColor: const Color(0xFFF3F3FC),
-      appBar: AppBar(
-        title: const Text('الإعدادات'),
-        backgroundColor: const Color(0xFFF3F3FC),
-        bottom: busy
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(4), child: LinearProgressIndicator())
-            : null,
-      ),
+      appBar: pageBar(context, 'الإعدادات', busy: busy),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Card(
           margin: EdgeInsets.zero,
@@ -1091,7 +1187,7 @@ class _UsersPageState extends State<UsersPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('المستخدمين')),
+        appBar: pageBar(context, 'المستخدمين'),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           if (busy) const LinearProgressIndicator(),
           TextField(
@@ -1619,7 +1715,7 @@ class _SalePageState extends State<SalePage> {
           final fav = favOf(n);
           final price = gift ? money(0) : p == null ? '—' : money(p['price']);
           return Scaffold(
-            appBar: AppBar(title: const Text('البيع'), actions: [
+            appBar: pageBar(context, 'البيع', actions: [
               IconButton(
                   onPressed: () => send(
                       context, () => supa.from('names').upsert({'name': n, 'fav': !fav})),
@@ -2121,7 +2217,7 @@ class PayPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(pay)),
+        appBar: pageBar(context, pay),
         body: ValueListenableBuilder(
           valueListenable: store,
           builder: (_, __, ___) {
@@ -2196,7 +2292,7 @@ class MonthPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(base)),
+        appBar: pageBar(context, base),
         body: ValueListenableBuilder(
           valueListenable: store,
           builder: (_, __, ___) => FutureBuilder(
