@@ -1,11 +1,21 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const purple = Color(0xFF6A2C9B);
 const lilac = Color(0xFFEEE3F8);
 const pays = ['كاش', 'فيزا', 'فودافون كاش'];
 const sizes = [50, 100, 200];
+const payIcons = {
+  'كاش': (Icons.payments, Color(0xFF2E7D32)),
+  'فيزا': (Icons.credit_card, Color(0xFF1A4FA0)),
+  'فودافون كاش': (Icons.phone_android, Color(0xFFD50000)),
+};
+
+Widget payIcon(String m, [Color? color]) =>
+    Icon(payIcons[m]!.$1, color: color ?? payIcons[m]!.$2);
 const supabaseUrl = 'https://zhgbuvvdhnfzuazwztrn.supabase.co';
 const supabaseKey = 'sb_publishable_7thJ3jdsgwfVMGRf3h9dlg_12hDEQ9k';
 
@@ -93,7 +103,7 @@ Future<List<String>?> ask(BuildContext context, String title, List<String> label
 }
 
 // مربع اختيار
-Widget box(String text, bool selected, VoidCallback onTap) => Expanded(
+Widget box(String text, bool selected, VoidCallback onTap, {String? pay}) => Expanded(
       child: Padding(
         padding: const EdgeInsets.all(4),
         child: Material(
@@ -102,14 +112,15 @@ Widget box(String text, bool selected, VoidCallback onTap) => Expanded(
           child: InkWell(
             onTap: onTap,
             child: SizedBox(
-              height: 64,
-              child: Center(
-                child: Text(text,
+              height: 80,
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                if (pay != null) payIcon(pay, selected ? Colors.white : null),
+                Text(text,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: selected ? Colors.white : Colors.black87)),
-              ),
+              ]),
             ),
           ),
         ),
@@ -277,7 +288,54 @@ class _NamesPageState extends State<NamesPage> {
     final r = await ask(context, 'إضافة عطر', ['اسم العطر']);
     if (r == null || r[0].isEmpty || !mounted) return;
     await send(context, () => supa.from('names').upsert({'name': r[0]}));
-    if (mounted) setState(() {});
+  }
+
+  Widget card(String n) {
+    final String? image = (store.value?['images'] ?? {})[n];
+    final prices = [
+      for (final size in sizes)
+        if (productOf(n, size) != null) productOf(n, size)!['price'] as num
+    ];
+    const bottle = Center(child: Icon(Icons.local_florist, size: 40, color: purple));
+    return Material(
+      color: lilac,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () =>
+            Navigator.push(context, MaterialPageRoute(builder: (_) => SalePage(n))),
+        child: Column(children: [
+          Expanded(
+            child: Stack(fit: StackFit.expand, children: [
+              image == null
+                  ? bottle
+                  : Image.network(image,
+                      fit: BoxFit.cover, errorBuilder: (_, __, ___) => bottle),
+              Align(
+                alignment: AlignmentDirectional.topEnd,
+                child: IconButton.filledTonal(
+                  onPressed: () =>
+                      showDialog(context: context, builder: (_) => EditDialog(n)),
+                  icon: const Icon(Icons.edit, size: 18),
+                ),
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(6),
+            child: Column(children: [
+              Text(n,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(prices.isEmpty ? 'حدد السعر' : 'من ${money(prices.first)}',
+                  style: const TextStyle(color: purple)),
+            ]),
+          ),
+        ]),
+      ),
+    );
   }
 
   @override
@@ -291,20 +349,117 @@ class _NamesPageState extends State<NamesPage> {
             const InputDecoration(hintText: 'ابحث عن عطر', prefixIcon: Icon(Icons.search)),
       ),
       const SizedBox(height: 12),
-      for (final n in shown)
-        Card(
-          color: lilac,
-          child: ListTile(
-            title: Text(n, style: const TextStyle(fontSize: 18)),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.push(
-                context, MaterialPageRoute(builder: (_) => SalePage(n))),
-          ),
-        ),
+      GridView.count(
+        crossAxisCount: 2,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: .8,
+        children: [for (final n in shown) card(n)],
+      ),
       TextButton.icon(
           onPressed: add, icon: const Icon(Icons.add), label: const Text('إضافة عطر')),
     ]);
   }
+}
+
+// تعديل الاسم والأسعار والصورة
+class EditDialog extends StatefulWidget {
+  final String base;
+  const EditDialog(this.base, {super.key});
+  @override
+  State<EditDialog> createState() => _EditDialogState();
+}
+
+class _EditDialogState extends State<EditDialog> {
+  late final name = TextEditingController(text: widget.base);
+  late final prices = {
+    for (final size in sizes)
+      size: TextEditingController(text: '${productOf(widget.base, size)?['price'] ?? ''}')
+  };
+  Uint8List? picked;
+  bool busy = false;
+
+  Future<void> pick() async {
+    final file = await ImagePicker()
+        .pickImage(source: ImageSource.gallery, maxWidth: 600, imageQuality: 70);
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    if (mounted) setState(() => picked = bytes);
+  }
+
+  Future<void> save() async {
+    final newName = name.text.trim();
+    if (newName.isEmpty) return toast(context, 'اكتب الاسم');
+    final values = <int, num>{};
+    for (final size in sizes) {
+      final text = prices[size]!.text.trim();
+      if (text.isEmpty) continue;
+      final v = num.tryParse(text);
+      if (v == null || v <= 0) return toast(context, 'السعر غير صحيح');
+      values[size] = v;
+    }
+    setState(() => busy = true);
+    final ok = await send(context, () async {
+      final old = <int, Map?>{for (final size in sizes) size: productOf(widget.base, size)};
+      if (newName != widget.base) {
+        await supa.rpc('rename_perfume', params: {'p_old': widget.base, 'p_new': newName});
+      }
+      for (final e in values.entries) {
+        final p = old[e.key];
+        if (p == null) {
+          await supa.from('products').insert({
+            'name': '$newName ${e.key} مل',
+            'base': newName,
+            'size': e.key,
+            'price': e.value,
+          });
+        } else if (p['price'] != e.value) {
+          await supa.from('products').update({'price': e.value}).eq('id', p['id']);
+        }
+      }
+      if (picked != null) {
+        final path = '${DateTime.now().microsecondsSinceEpoch}.jpg';
+        await supa.storage.from('perfumes').uploadBinary(path, picked!,
+            fileOptions: const FileOptions(contentType: 'image/jpeg'));
+        final url = supa.storage.from('perfumes').getPublicUrl(path);
+        await supa.from('names').upsert({'name': newName, 'image': url});
+      }
+    });
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (ok) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('تعديل العطر'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+                controller: name, decoration: const InputDecoration(labelText: 'الاسم')),
+            for (final size in sizes)
+              TextField(
+                controller: prices[size],
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: 'سعر $size ml'),
+              ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: pick,
+              icon: const Icon(Icons.image),
+              label: Text(picked == null ? 'اختار صورة' : 'تم اختيار الصورة'),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(
+              onPressed: busy ? null : () => Navigator.pop(context),
+              child: const Text('إلغاء')),
+          FilledButton(onPressed: busy ? null : save, child: const Text('حفظ')),
+        ],
+      );
 }
 
 // صفحة 2: البيع
@@ -388,7 +543,8 @@ class _SalePageState extends State<SalePage> {
                   child: Text(p == null ? 'حدد السعر' : 'تعديل السعر')),
               const SizedBox(height: 12),
               Row(children: [
-                for (final m in pays) box(m, pay == m, () => setState(() => pay = m)),
+                for (final m in pays)
+                  box(m, pay == m, () => setState(() => pay = m), pay: m),
               ]),
               const SizedBox(height: 24),
               FilledButton(
@@ -421,7 +577,9 @@ class MoneyPage extends StatelessWidget {
       context: context,
       builder: (c) => SimpleDialog(title: const Text('السحب من'), children: [
         for (final m in pays)
-          SimpleDialogOption(onPressed: () => Navigator.pop(c, m), child: Text(m)),
+          SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, m),
+              child: Row(children: [payIcon(m), const SizedBox(width: 12), Text(m)])),
       ]),
     );
     if (pay == null || !context.mounted) return;
@@ -438,6 +596,7 @@ class MoneyPage extends StatelessWidget {
 
   Widget line(String label, num value, [bool bold = false]) => ListTile(
         tileColor: lilac,
+        leading: payIcons.containsKey(label) ? payIcon(label) : null,
         title: Text(label),
         trailing: Text(money(value),
             style: TextStyle(fontSize: 18, fontWeight: bold ? FontWeight.bold : null)),
