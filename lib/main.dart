@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
@@ -227,6 +228,19 @@ Map? productOf(String base, int size) {
 String money(num v) => '${v.toStringAsFixed(0)} ج.م';
 String when(String s) => DateTime.parse(s).toLocal().toString().substring(0, 16);
 num sum(Iterable l) => l.fold<num>(0, (s, e) => s + e['amount']);
+
+Future<bool> confirm(BuildContext context, String text) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        content: Text(text),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('أيوه')),
+        ],
+      ),
+    ) ??
+    false;
 
 void toast(BuildContext context, String t) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
@@ -1639,7 +1653,6 @@ class SalePage extends StatefulWidget {
 
 class _SalePageState extends State<SalePage> {
   int size = 50;
-  bool gift = false;
   String pay = pays.first;
   bool busy = false;
 
@@ -1667,17 +1680,102 @@ class _SalePageState extends State<SalePage> {
         context,
         () => supa.rpc('sell', params: {
               'p_items': [
-                {'id': p['id'], 'qty': 1, 'price': gift ? 0 : p['price']}
+                {'id': p['id'], 'qty': 1, 'price': p['price']}
               ],
               'p_pay': pay,
             }));
     if (!mounted) return;
     setState(() => busy = false);
     if (ok) {
+      HapticFeedback.mediumImpact();
+      SystemSound.play(SystemSoundType.click);
       toast(context, 'تم البيع');
       Navigator.pop(context);
     }
   }
+
+  // هدية: بتختار أي عطر من الكل، وبتتسجل بسعر 0
+  Future<void> giftSheet() async {
+    final items = [
+      for (final p in products)
+        if (p['size'] != null) p
+    ]..sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
+    final chosen = await showModalBottomSheet<Map>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (sheet) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheet).height * .7,
+          child: Column(children: [
+            Text('اختار الهدية', style: cairo(18, FontWeight.w800)),
+            Expanded(
+              child: ListView(children: [
+                for (final p in items)
+                  ListTile(
+                    title: Text('${p['name']}'),
+                    subtitle: Text('المتاح ${p['stock']}'),
+                    onTap: () => Navigator.pop(sheet, p),
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    if (!await confirm(context, 'تسجيل ${chosen['name']} كهدية؟')) return;
+    setState(() => busy = true);
+    final ok = await send(
+        context,
+        () => supa.rpc('sell', params: {
+              'p_items': [
+                {'id': chosen['id'], 'qty': 1, 'price': 0}
+              ],
+              'p_pay': pay,
+            }));
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (ok) {
+      HapticFeedback.mediumImpact();
+      toast(context, 'تم تسجيل الهدية');
+    }
+  }
+
+  // الأحجام كتابات: الحجم والسعر، والمختار بيتلون
+  Widget sizeTabs(String n) => Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(color: lilac, borderRadius: BorderRadius.circular(16)),
+        child: Row(children: [
+          for (final s in sizes)
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() => size = s),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(
+                      color: size == s ? purple : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12)),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text('$s ML',
+                        textDirection: TextDirection.ltr,
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: size == s ? Colors.white : Colors.black87)),
+                    Text(
+                        productOf(n, s) == null ? '—' : money(productOf(n, s)!['price']),
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: size == s ? Colors.white70 : Colors.black54)),
+                  ]),
+                ),
+              ),
+            ),
+        ]),
+      );
 
   Widget title(String t) => Padding(
         padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),
@@ -1694,7 +1792,7 @@ class _SalePageState extends State<SalePage> {
           final num oil = p?['g'] ?? size * 2 / 5;
           final oilText = oil == oil.roundToDouble() ? oil.toInt() : oil;
           final fav = favOf(n);
-          final price = gift ? money(0) : p == null ? '—' : money(p['price']);
+          final price = p == null ? '—' : money(p['price']);
           return Scaffold(
             appBar: pageBar(context, 'البيع', actions: [
               IconButton(
@@ -1703,38 +1801,31 @@ class _SalePageState extends State<SalePage> {
                   icon: Icon(fav ? Icons.favorite : Icons.favorite_border, color: purple)),
             ]),
             body: ListView(padding: const EdgeInsets.all(16), children: [
-              Container(
-                height: 280,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(26),
-                    border: Border.all(color: lilac, width: 2)),
-                child: perfumePhoto(n),
-              ),
-              const SizedBox(height: 16),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(n, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                    Text(catOf(n), style: const TextStyle(color: purple)),
-                  ]),
+              Center(
+                child: Container(
+                  width: 150,
+                  height: 170,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: lilac, width: 2)),
+                  child: perfumePhoto(n),
                 ),
-                const SizedBox(width: 12),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Text(price,
-                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
-                  TextButton.icon(
-                      onPressed: setPrice,
-                      icon: const Icon(Icons.edit_outlined, size: 16),
-                      label: Text(p == null ? 'حدد السعر' : 'تعديل السعر')),
-                ]),
-              ]),
+              ),
+              const SizedBox(height: 12),
+              Text(n,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              Text(price,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: purple)),
+              TextButton.icon(
+                  onPressed: setPrice,
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: Text(p == null ? 'حدد السعر' : 'تعديل السعر')),
               title('حجم العبوة'),
-              Row(children: [
-                for (final s in sizes)
-                  box('$s ML', size == s, () => setState(() => size = s)),
-              ]),
+              sizeTabs(n),
               title('نسبة الزيت'),
               Container(
                 padding: const EdgeInsets.all(14),
@@ -1748,11 +1839,21 @@ class _SalePageState extends State<SalePage> {
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                 ]),
               ),
-              SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                title: const Text('هدية (من غير فلوس)'),
-                value: gift,
-                onChanged: (v) => setState(() => gift = v),
+              title('هدية'),
+              InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: busy ? null : giftSheet,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  decoration: BoxDecoration(
+                      border: Border.all(color: purple, width: 1.5),
+                      borderRadius: BorderRadius.circular(16)),
+                  child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(Icons.add_circle_outline, color: purple),
+                    SizedBox(width: 8),
+                    Text('GIFT', style: TextStyle(fontWeight: FontWeight.w900, color: purple)),
+                  ]),
+                ),
               ),
               title('طريقة الدفع'),
               Row(children: [
