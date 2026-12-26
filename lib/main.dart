@@ -150,32 +150,69 @@ class _UpdateDialogState extends State<UpdateDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
-        title: const Text('فيه تحديث جديد 🎉'),
-        content: ValueListenableBuilder<double?>(
-          valueListenable: downloadProgress,
-          builder: (_, progress, __) => Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('بياناتك هتفضل زي ما هي.'),
-            if (progress != null) ...[
-              const SizedBox(height: 20),
-              LinearProgressIndicator(value: progress, minHeight: 6),
-              const SizedBox(height: 8),
-              Text('${(progress * 100).round()}%'),
-            ],
-            if (error.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(error, style: const TextStyle(color: Colors.red)),
-            ],
-          ]),
+  Widget build(BuildContext context) => Dialog(
+        backgroundColor: const Color(0xFFEDE8F5),
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+          child: ValueListenableBuilder<double?>(
+            valueListenable: downloadProgress,
+            builder: (_, progress, __) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('فيه تحديث جديد 🎉',
+                    style: cairo(24, FontWeight.w800, const Color(0xFF1E1B2E))),
+                const SizedBox(height: 14),
+                Text('بياناتك وخزنة الباسوردات هتفضل زي ما هي.',
+                    style: cairo(16, FontWeight.w500, const Color(0xFF3B3650))),
+                if (progress != null) ...[
+                  const SizedBox(height: 22),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 4,
+                      backgroundColor: const Color(0xFFD1B8FF),
+                      color: purple,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text('${(progress * 100).round()}%',
+                      style: cairo(12, FontWeight.w700, purple)),
+                ],
+                if (error.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(error, style: cairo(13, FontWeight.w600, minus)),
+                ],
+                const SizedBox(height: 22),
+                Row(children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(downloading ? 'كمّل في الخلفية' : 'بعدين',
+                        style: cairo(15, FontWeight.w700, purple)),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: purple,
+                        disabledBackgroundColor: const Color(0xFFCFC6DD),
+                        minimumSize: const Size.fromHeight(54),
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: downloading ? null : update,
+                      child: Text('حدّث دلوقتي',
+                          style: cairo(16, FontWeight.w800, Colors.white)),
+                    ),
+                  ),
+                ]),
+              ],
+            ),
+          ),
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(downloading ? 'كمّل في الخلفية' : 'بعدين')),
-          FilledButton(
-              onPressed: downloading ? null : update, child: const Text('حدّث دلوقتي')),
-        ],
       );
 }
 
