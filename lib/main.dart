@@ -2144,6 +2144,22 @@ class _MoneyPageState extends State<MoneyPage> {
         ),
       );
 
+  Widget miniStat(String label, String value, IconData icon) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+          decoration: BoxDecoration(
+              color: lilac, borderRadius: BorderRadius.circular(16)),
+          child: Column(children: [
+            Icon(icon, size: 20, color: const Color(0xFF6A2FC8)),
+            const SizedBox(height: 4),
+            FittedBox(
+                child: Text(value,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
+            Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+          ]),
+        ),
+      );
+
   Widget title(String t) => Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
         child: Text(t, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
@@ -2179,6 +2195,17 @@ class _MoneyPageState extends State<MoneyPage> {
       ]),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         for (final m in pays) method(m, sum(shown.where((e) => e['pay'] == m))),
+      ]),
+      const SizedBox(height: 8),
+      Row(children: [
+        miniStat('عدد الحركات', '${shown.length}', Icons.swap_vert),
+        const SizedBox(width: 8),
+        miniStat('عدد المصاريف', '${out.length}', Icons.receipt_long_outlined),
+        const SizedBox(width: 8),
+        miniStat(
+            'أكبر مصروف',
+            out.isEmpty ? '-' : money(-out.map((e) => e['amount'] as num).reduce((a, b) => a < b ? a : b)),
+            Icons.trending_down),
       ]),
       title('المصاريف يوم بيوم'),
       if (days.isEmpty) const Center(child: Text('مفيش مصاريف في الفترة دي')),
