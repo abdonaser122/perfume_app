@@ -1204,7 +1204,7 @@ class _NamesPageState extends State<NamesPage> {
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(children: [
-                for (final c in ['الكل', ...categories, 'المفضلة']) chip(c)
+              for (final c in ['الكل', 'حريمي', 'رجالي']) chip(c)
               ]),
             ),
           ]),
