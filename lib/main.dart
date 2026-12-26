@@ -629,8 +629,8 @@ class _ShellState extends State<Shell> {
       _ => (Icons.add, 'مصروف', () => addExpense(context)),
     };
     return SizedBox(
-      width: 80,
-      height: 80,
+      width: 64,
+      height: 64,
       child: FloatingActionButton(
         backgroundColor: const Color(0xFF6C68F0),
         foregroundColor: Colors.white,
@@ -639,8 +639,8 @@ class _ShellState extends State<Shell> {
           if (store.value != null) action();
         },
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 30),
-          Text(label, style: cairo(14, FontWeight.w700, Colors.white)),
+          Icon(icon, size: 22),
+          Text(label, style: cairo(11, FontWeight.w700, Colors.white)),
         ]),
       ),
     );
@@ -655,8 +655,7 @@ class _ShellState extends State<Shell> {
       drawerEdgeDragWidth: MediaQuery.of(context).size.width / 2,
       appBar: pageBar(context, '',
           offline: offline,
-          onMenu: () => scaffoldKey.currentState?.openDrawer(),
-          onRefresh: refresh),
+          onMenu: () => scaffoldKey.currentState?.openDrawer()),
       body: ValueListenableBuilder(
         valueListenable: store,
         builder: (_, value, __) {
@@ -1414,12 +1413,6 @@ class _NamesPageState extends State<NamesPage> {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           sliver: SliverList.list(children: [
-            const Text('PERFUME\nSTORE',
-                textDirection: TextDirection.ltr,
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                    fontSize: 34, height: 1.05, fontWeight: FontWeight.w900, color: purple)),
-            const Text('اكتشف عطرك المميز', style: TextStyle(color: Colors.black54)),
             const SizedBox(height: 12),
             TextField(
               onChanged: (v) => setState(() => query = v),
@@ -1434,15 +1427,6 @@ class _NamesPageState extends State<NamesPage> {
               ),
             ),
             const SizedBox(height: 12),
-            if (best.isNotEmpty) banner(best.first),
-            heading('الأقسام'),
-            Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-              circle('الكل', Icons.grid_view_outlined),
-              circle('حريمي', Icons.woman_outlined),
-              circle('رجالي', Icons.man_outlined),
-              circle('للجنسين', Icons.people_outline),
-              circle('المفضلة', Icons.favorite_border),
-            ]),
             if (best.isNotEmpty) ...[
               heading('الأكثر مبيعاً'),
               SizedBox(
