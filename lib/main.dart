@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'inventory.dart';
+import 'report.dart';
 import 'sales.dart';
 
 const purple = Color(0xFF6A2FC8);
@@ -691,13 +692,22 @@ class _ShellState extends State<Shell> {
     if (mounted) setState(() => offline = failed);
   }
 
+  // أول ما البرنامج يفتح: التحديث الأول لو فيه، وبعده تنبيه "متنساش"
+  Future<void> welcome() async {
+    // البيانات بتتحمل على طول، من غير ما تستنى فحص التحديث
+    final loading = refresh();
+    await checkUpdate(context, silent: true);
+    await loading;
+    if (!mounted || store.value == null || !alertsOn) return;
+    await showDialog(
+        context: context,
+        builder: (_) => ReminderDialog(onExpenses: () => setState(() => tab = 2)));
+  }
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => checkUpdate(context, silent: true));
-    // البيانات بتتحمل على طول، والجلسة بتتحدث في الخلفية
-    refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) => welcome());
     supa.auth.refreshSession().then((_) => refresh(), onError: (_) {});
     // النسخة التلقائية بعد ما الشاشة تفتح، عشان ما تزحمش التحميل
     if (isAdmin) {
@@ -961,6 +971,7 @@ class _SideMenuState extends State<SideMenu> {
               tabItem(Icons.inventory_2_outlined, 'المخزون', 1),
               item(Icons.shopping_cart_outlined, 'المشتريات', () => open(const PurchasesPage())),
               item(Icons.receipt_long_outlined, 'المبيعات', () => open(const SalesPage())),
+              item(Icons.assessment_outlined, 'التقرير الشامل', () => open(const ReportPage())),
               const Divider(color: Colors.white24),
               item(Icons.notifications_outlined, 'التنبيهات', () => open(const AlertsPage()),
                   badge: alertsOn ? lowOil.length : 0),
