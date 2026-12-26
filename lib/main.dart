@@ -244,10 +244,19 @@ class _LoginState extends State<Login> {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
                 child: Column(children: [
-                  const Icon(Icons.local_florist, size: 80, color: Colors.white),
-                  const Text('Perfume',
+                  // اللوجو أسود وخلفيته شفافة، فمحطوط على دايرة بيضا
+                  Container(
+                    width: 180,
+                    height: 180,
+                    padding: const EdgeInsets.all(20),
+                    decoration:
+                        const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                    child: Image.asset('assets/logo.png'),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('perfume',
                       style: TextStyle(
-                          fontSize: 40, fontWeight: FontWeight.bold, color: Colors.white)),
+                          fontSize: 36, fontWeight: FontWeight.bold, color: Colors.white)),
                   const Text('محلك كله في مكان واحد',
                       style: TextStyle(color: Colors.white70)),
                   const SizedBox(height: 28),
