@@ -1691,6 +1691,7 @@ class _SalePageState extends State<SalePage> {
   int size = 50;
   String pay = pays.first;
   bool busy = false;
+  Map? gift; // الهدية المختارة، بتتسجل مع العملية
 
   Future<void> setPrice() async {
     final r = await ask(context, 'سعر $size مل', ['السعر'], numbers: true);
@@ -1710,13 +1711,19 @@ class _SalePageState extends State<SalePage> {
             : supa.from('products').update({'price': price}).eq('id', p['id']));
   }
 
-  Future<void> sell(Map p) async {
+  // p ممكن تبقى فاضية لو العملية هدية بس
+  Future<void> sell(Map? p) async {
+    final g = gift;
+    if (p == null &&
+        !await confirm(context, 'تسجيل ${g!['name']} كهدية من غير بيع؟')) return;
+    if (!mounted) return;
     setState(() => busy = true);
     final ok = await send(
         context,
         () => supa.rpc('sell', params: {
               'p_items': [
-                {'id': p['id'], 'qty': 1, 'price': p['price']}
+                if (p != null) {'id': p['id'], 'qty': 1, 'price': p['price']},
+                if (g != null) {'id': g['id'], 'qty': 1, 'price': 0},
               ],
               'p_pay': pay,
             }));
@@ -1725,7 +1732,7 @@ class _SalePageState extends State<SalePage> {
     if (ok) {
       HapticFeedback.mediumImpact();
       SystemSound.play(SystemSoundType.click);
-      toast(context, 'تم البيع');
+      toast(context, p == null ? 'تم تسجيل الهدية' : 'تم البيع');
       Navigator.pop(context);
     }
   }
@@ -1760,24 +1767,37 @@ class _SalePageState extends State<SalePage> {
         ),
       ),
     );
-    if (chosen == null || !mounted) return;
-    if (!await confirm(context, 'تسجيل ${chosen['name']} كهدية؟')) return;
-    setState(() => busy = true);
-    final ok = await send(
-        context,
-        () => supa.rpc('sell', params: {
-              'p_items': [
-                {'id': chosen['id'], 'qty': 1, 'price': 0}
-              ],
-              'p_pay': pay,
-            }));
-    if (!mounted) return;
-    setState(() => busy = false);
-    if (ok) {
-      HapticFeedback.mediumImpact();
-      toast(context, 'تم تسجيل الهدية');
-    }
+    if (chosen != null && mounted) setState(() => gift = chosen);
   }
+
+  // اسم عطر الهدية وجنبه خصم 100%
+  Widget giftRow(Map g) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
+        decoration:
+            BoxDecoration(color: lilac, borderRadius: BorderRadius.circular(16)),
+        child: Row(children: [
+          const Icon(Icons.card_giftcard, color: purple),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('${g['name']}',
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+                color: const Color(0xFF1B8A4B),
+                borderRadius: BorderRadius.circular(20)),
+            child: const Text('خصم 100%',
+                style: TextStyle(
+                    color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+          ),
+          IconButton(
+              tooltip: 'إلغاء الهدية',
+              onPressed: busy ? null : () => setState(() => gift = null),
+              icon: const Icon(Icons.close, size: 18)),
+        ]),
+      );
 
   // الأحجام كتابات: الحجم والسعر، والمختار بيتلون
   Widget sizeTabs(String n) => Container(
@@ -1876,6 +1896,7 @@ class _SalePageState extends State<SalePage> {
                 ]),
               ),
               title('هدية'),
+              if (gift != null) giftRow(gift!),
               InkWell(
                 borderRadius: BorderRadius.circular(16),
                 onTap: busy ? null : giftSheet,
@@ -1902,9 +1923,12 @@ class _SalePageState extends State<SalePage> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(58)),
-                  onPressed: p == null || busy ? null : () => sell(p),
+                  onPressed: busy || (p == null && gift == null) ? null : () => sell(p),
                   icon: const Icon(Icons.check_circle_outline),
-                  label: Text(busy ? 'استنى...' : 'إتمام العملية · $price',
+                  label: Text(
+                      busy
+                          ? 'استنى...'
+                          : 'إتمام العملية · ${p == null && gift != null ? money(0) : price}',
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 ),
               ),
