@@ -296,7 +296,17 @@ class App extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(colorSchemeSeed: purple, scaffoldBackgroundColor: Colors.white),
+        theme: ThemeData(
+          colorSchemeSeed: purple,
+          scaffoldBackgroundColor: Colors.white,
+          appBarTheme: const AppBarTheme(
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.white,
+              centerTitle: true),
+          filledButtonTheme: FilledButtonThemeData(
+              style: FilledButton.styleFrom(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)))),
+        ),
         builder: (_, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
         home: StreamBuilder<AuthState>(
           stream: supa.auth.onAuthStateChange,
@@ -1080,6 +1090,16 @@ const categories = ['حريمي', 'رجالي', 'للجنسين'];
 
 String catOf(String n) => (store.value?['info'] ?? {})[n]?['cat'] ?? 'للجنسين';
 bool favOf(String n) => (store.value?['info'] ?? {})[n]?['fav'] == true;
+String? imageOf(String n) => (store.value?['images'] ?? {})[n];
+
+// صورة العطر كاملة من غير قص، ولو ما حملتش بتظهر أيقونة
+Widget perfumePhoto(String n) {
+  const missing = Center(child: Icon(Icons.image_not_supported_outlined, color: Colors.black26));
+  final url = imageOf(n);
+  if (url == null) return missing;
+  return Image.network(url,
+      fit: BoxFit.contain, cacheWidth: 600, errorBuilder: (_, __, ___) => missing);
+}
 
 class _NamesPageState extends State<NamesPage> {
   String query = '';
@@ -1088,18 +1108,19 @@ class _NamesPageState extends State<NamesPage> {
   Future<void> add() async {
     final r = await ask(context, 'إضافة عطر', ['اسم العطر']);
     if (r == null || r[0].isEmpty || !mounted) return;
-    await send(context, () => supa.from('names').upsert({'name': r[0]}));
+    final ok = await send(context, () => supa.from('names').upsert({'name': r[0]}));
+    // العطر مش بيظهر في المتجر غير بصورة، فنفتح التعديل على طول
+    if (ok && mounted) {
+      await showDialog(context: context, builder: (_) => EditDialog(r[0]));
+    }
   }
 
   Widget card(String n) {
-    final String? image = (store.value?['images'] ?? {})[n];
     final prices = [
       for (final size in sizes)
         if (productOf(n, size) != null) productOf(n, size)!['price'] as num
     ];
     final fav = favOf(n);
-    // صورة مؤقتة لحد ما تختار صورة للعطر
-    final bottle = CustomPaint(painter: NameBottle(n));
 
     Widget round(IconData icon, VoidCallback onTap) => Material(
           color: Colors.white,
@@ -1114,9 +1135,9 @@ class _NamesPageState extends State<NamesPage> {
 
     return Material(
       color: Colors.white,
-      elevation: 1.5,
-      shadowColor: Colors.black26,
-      borderRadius: BorderRadius.circular(18),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: Color(0xFFECE6F3))),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () =>
@@ -1124,10 +1145,7 @@ class _NamesPageState extends State<NamesPage> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
             child: Stack(fit: StackFit.expand, children: [
-              image == null
-                  ? bottle
-                  : Image.network(image,
-                      fit: BoxFit.cover, errorBuilder: (_, __, ___) => bottle),
+              Padding(padding: const EdgeInsets.all(8), child: perfumePhoto(n)),
               PositionedDirectional(
                 top: 8,
                 end: 8,
@@ -1148,11 +1166,15 @@ class _NamesPageState extends State<NamesPage> {
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(n,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 15)),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
               Text(prices.isEmpty ? 'حدد السعر' : money(prices.first),
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  style: TextStyle(
+                      fontSize: prices.isEmpty ? 13 : 16,
+                      fontWeight: FontWeight.bold,
+                      color: prices.isEmpty ? Colors.black45 : purple)),
             ]),
           ),
         ]),
@@ -1168,7 +1190,7 @@ class _NamesPageState extends State<NamesPage> {
         onTap: () => setState(() => filter = label),
         child: Column(children: [
           CircleAvatar(
-            radius: 30,
+            radius: 26,
             backgroundColor: filter == label ? purple : lilac,
             child: Icon(icon, color: filter == label ? Colors.white : night),
           ),
@@ -1189,7 +1211,7 @@ class _NamesPageState extends State<NamesPage> {
       final base = '${x['name']}'.replaceFirst(RegExp(r' \d+ مل$'), '');
       count[base] = (count[base] ?? 0) + (x['qty'] ?? 1);
     }
-    final list = [...names]..sort((a, b) => (count[b] ?? 0).compareTo(count[a] ?? 0));
+    final list = [...names.where(count.containsKey)]..sort((a, b) => (count[b] ?? 0).compareTo(count[a] ?? 0));
     return list.take(8).toList();
   }
 
@@ -1205,7 +1227,7 @@ class _NamesPageState extends State<NamesPage> {
               fit: BoxFit.scaleDown,
               alignment: AlignmentDirectional.centerStart,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('وصل حديثاً', style: TextStyle(color: purple)),
+                const Text('الأكثر طلباً', style: TextStyle(color: purple)),
                 const Text('عطور أنيقة\nلكل مزاج',
                     style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
@@ -1218,7 +1240,12 @@ class _NamesPageState extends State<NamesPage> {
               ]),
             ),
           ),
-          SizedBox(width: 120, child: CustomPaint(size: Size.infinite, painter: NameBottle(n))),
+          Container(
+              width: 130,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                  color: Colors.white, borderRadius: BorderRadius.circular(18)),
+              child: perfumePhoto(n)),
         ]),
       );
 
@@ -1226,6 +1253,7 @@ class _NamesPageState extends State<NamesPage> {
   Widget build(BuildContext context) {
     final shown = perfumes
         .where((n) =>
+            imageOf(n) != null &&
             n.toLowerCase().contains(query.toLowerCase()) &&
             (filter == 'الكل' || (filter == 'المفضلة' ? favOf(n) : catOf(n) == filter)))
         .toList();
@@ -1262,11 +1290,13 @@ class _NamesPageState extends State<NamesPage> {
               circle('الكل', Icons.grid_view_outlined),
               circle('حريمي', Icons.woman_outlined),
               circle('رجالي', Icons.man_outlined),
+              circle('للجنسين', Icons.people_outline),
+              circle('المفضلة', Icons.favorite_border),
             ]),
             if (best.isNotEmpty) ...[
               heading('الأكثر مبيعاً'),
               SizedBox(
-                height: 200,
+                height: 220,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: best.length,
@@ -1289,7 +1319,7 @@ class _NamesPageState extends State<NamesPage> {
                 crossAxisCount: 2,
                 mainAxisSpacing: 14,
                 crossAxisSpacing: 14,
-                childAspectRatio: .72),
+                childAspectRatio: .68),
             itemCount: shown.length,
             itemBuilder: (_, i) => card(shown[i]),
           ),
@@ -1462,86 +1492,101 @@ class _SalePageState extends State<SalePage> {
     }
   }
 
+  Widget title(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),
+        child: Text(t, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+      );
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('البيع')),
-        body: ValueListenableBuilder(
-          valueListenable: store,
-          builder: (_, __, ___) {
-            final p = productOf(widget.base, size);
-            // نفس معادلة الخصم اللي في دالة sell على السيرفر
-            final num oil = p?['g'] ?? size * 2 / 5;
-            final oilText = oil == oil.roundToDouble() ? oil.toInt() : oil;
-            final String? image = (store.value?['images'] ?? {})[widget.base];
-            final bottle = CustomPaint(painter: NameBottle(widget.base));
-            return ListView(padding: const EdgeInsets.all(16), children: [
-              Row(children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(18),
-                  child: Container(
-                    width: 130,
-                    height: 160,
-                    color: lilac,
-                    child: image == null
-                        ? bottle
-                        : Image.network(image,
-                            fit: BoxFit.cover, errorBuilder: (_, __, ___) => bottle),
-                  ),
-                ),
-                const SizedBox(width: 16),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: store,
+        builder: (context, _, __) {
+          final n = widget.base;
+          final p = productOf(n, size);
+          // نفس معادلة الخصم اللي في دالة sell على السيرفر
+          final num oil = p?['g'] ?? size * 2 / 5;
+          final oilText = oil == oil.roundToDouble() ? oil.toInt() : oil;
+          final fav = favOf(n);
+          final price = gift ? money(0) : p == null ? '—' : money(p['price']);
+          return Scaffold(
+            appBar: AppBar(title: const Text('البيع'), actions: [
+              IconButton(
+                  onPressed: () => send(
+                      context, () => supa.from('names').upsert({'name': n, 'fav': !fav})),
+                  icon: Icon(fav ? Icons.favorite : Icons.favorite_border, color: purple)),
+            ]),
+            body: ListView(padding: const EdgeInsets.all(16), children: [
+              Container(
+                height: 280,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(color: lilac, width: 2)),
+                child: perfumePhoto(n),
+              ),
+              const SizedBox(height: 16),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(
-                  child: Text(widget.base,
-                      style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(n, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                    Text(catOf(n), style: const TextStyle(color: purple)),
+                  ]),
                 ),
+                const SizedBox(width: 12),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(price,
+                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+                  TextButton.icon(
+                      onPressed: setPrice,
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: Text(p == null ? 'حدد السعر' : 'تعديل السعر')),
+                ]),
               ]),
-              const SizedBox(height: 20),
-              const Text('حجم العبوة', style: TextStyle(fontWeight: FontWeight.bold)),
+              title('حجم العبوة'),
               Row(children: [
                 for (final s in sizes)
                   box('$s ML', size == s, () => setState(() => size = s)),
               ]),
-              const SizedBox(height: 12),
-              InputDecorator(
-                decoration: InputDecoration(
-                  labelText: 'نسبة الزيت',
-                  filled: true,
-                  fillColor: const Color(0xFFF2F2F2),
-                  suffixIcon: const Icon(Icons.lock_outline),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-                child: Text('$oilText ML',
-                    textDirection: TextDirection.ltr,
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              title('نسبة الزيت'),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                    color: const Color(0xFFF4F3F6), borderRadius: BorderRadius.circular(16)),
+                child: Row(children: [
+                  const Icon(Icons.lock_outline, color: Colors.black45),
+                  const Spacer(),
+                  Text('$oilText ML',
+                      textDirection: TextDirection.ltr,
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                ]),
               ),
-              Row(children: [box('هدية', gift, () => setState(() => gift = !gift))]),
-              const SizedBox(height: 20),
-              Text(
-                  gift
-                      ? 'هدية: ${money(0)}'
-                      : p == null
-                          ? 'السعر مش متحدد'
-                          : 'السعر: ${money(p['price'])}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 24, color: purple)),
-              TextButton(
-                  onPressed: setPrice,
-                  child: Text(p == null ? 'حدد السعر' : 'تعديل السعر')),
-              const SizedBox(height: 12),
-              const Text('طريقة الدفع', style: TextStyle(fontWeight: FontWeight.bold)),
+              SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                title: const Text('هدية (من غير فلوس)'),
+                value: gift,
+                onChanged: (v) => setState(() => gift = v),
+              ),
+              title('طريقة الدفع'),
               Row(children: [
                 for (final m in pays)
                   box(m, pay == m, () => setState(() => pay = m), pay: m),
               ]),
-              const SizedBox(height: 24),
-              FilledButton(
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(60)),
-                onPressed: p == null || busy ? null : () => sell(p),
-                child: Text(busy ? 'استنى...' : 'إتمام العملية', style: const TextStyle(fontSize: 22)),
+            ]),
+            bottomNavigationBar: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(58)),
+                  onPressed: p == null || busy ? null : () => sell(p),
+                  icon: const Icon(Icons.check_circle_outline),
+                  label: Text(busy ? 'استنى...' : 'إتمام العملية · $price',
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
               ),
-            ]);
-          },
-        ),
+            ),
+          );
+        },
       );
 }
 
@@ -1719,48 +1764,4 @@ class MonthPage extends StatelessWidget {
           ),
         ),
       );
-}
-
-// صورة تقريبية لكل عطر: شكل ولون ثابتين حسب اسمه
-class NameBottle extends CustomPainter {
-  final String name;
-  NameBottle(this.name);
-
-  static const tones = [
-    Color(0xFF7A1F2B), Color(0xFF1D3466), Color(0xFFD9A441), Color(0xFF232323),
-    Color(0xFFE58FA8), Color(0xFF2F6B57), Color(0xFF6A2C9B), Color(0xFF4A90B8),
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final seed = name.codeUnits.fold<int>(7, (a, b) => (a * 31 + b) & 0x7fffffff);
-    final color = tones[seed % tones.length];
-    final shape = (seed ~/ 8) % 3;
-    final h = size.height, cx = size.width / 2;
-    canvas.drawRect(Offset.zero & size, Paint()..color = color.withAlpha(25));
-
-    final w = h * const [.46, .56, .36][shape];
-    final body = Rect.fromLTWH(cx - w / 2, h * .36, w, h * .52);
-    final radius = Radius.circular(const [10.0, 60.0, 6.0][shape]);
-    final glass = Paint()
-      ..shader = LinearGradient(
-              colors: [color, Color.lerp(color, Colors.white, .55)!, color])
-          .createShader(body);
-    final gold = Paint()..color = const Color(0xFFD4AF6A);
-
-    canvas.drawRect(Rect.fromLTWH(cx - h * .045, h * .28, h * .09, h * .09), gold);
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromLTWH(cx - h * .09, h * .14, h * .18, h * .15), const Radius.circular(6)),
-        Paint()..color = seed.isEven ? const Color(0xFF262626) : const Color(0xFFB8934F));
-    canvas.drawRRect(RRect.fromRectAndRadius(body, radius), glass);
-    canvas.drawRect(
-        Rect.fromCenter(center: body.center, width: w * .6, height: h * .13),
-        Paint()..color = Colors.white);
-    canvas.drawRect(
-        Rect.fromCenter(center: body.center, width: w * .4, height: h * .012), gold);
-  }
-
-  @override
-  bool shouldRepaint(NameBottle old) => old.name != name;
 }
