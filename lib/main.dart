@@ -16,6 +16,7 @@ import 'cart.dart';
 import 'inventory.dart';
 import 'report.dart';
 import 'sales.dart';
+import 'store_items.dart';
 
 const purple = Color(0xFF6A2FC8);
 const lilac = Color(0xFFF2E9FF);
@@ -192,6 +193,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
 // كل بيانات التطبيق، والصفحات بتتحدث لما تتغير
 final store = ValueNotifier<Map<String, dynamic>?>(null);
 
+// القسم اللي مختار في المتجر: الزيوت / تونة / جيفت
+final storeCat = ValueNotifier<String>('الزيوت');
+
 // جداول الجرد الجديدة: لو ما اتقرتش، باقي التطبيق يفضل شغال
 Future<List> rows(String table) async {
   try {
@@ -206,9 +210,12 @@ Future<void> reload() async {
   final results = await Future.wait<dynamic>(
       [supa.rpc('app_data'), supa.from('names').select('name, cat, fav')]);
   final inv = await Future.wait([rows('inv_tabs'), rows('inv_items')]);
+  final shop = await Future.wait([rows('tuna_items'), rows('gift_items')]);
   store.value = {
     'inv_tabs': inv[0],
     'inv_items': inv[1],
+    'tuna_items': shop[0],
+    'gift_items': shop[1],
     ...Map<String, dynamic>.from(results[0] as Map),
     'info': {for (final n in results[1] as List) n['name'] as String: n},
   };
@@ -729,8 +736,19 @@ class _ShellState extends State<Shell> {
 
   // زرار سريع شكله واسمه بيتغيروا حسب الصفحة
   Widget quickButton(BuildContext context) {
+    if (tab == 0) {
+      return ValueListenableBuilder<String>(
+        valueListenable: storeCat,
+        builder: (_, cat, __) => _quickFab(
+          Icons.add,
+          cat == 'الزيوت' ? 'إضافة زيت' : storeAddLabels[cat]!,
+          () => cat == 'الزيوت'
+              ? addPerfume(context)
+              : addStoreItem(context, storeTables[cat]!, null),
+        ),
+      );
+    }
     final (icon, label, action) = switch (tab) {
-      0 => (Icons.shopping_bag_outlined, 'بيع', () => quickSale(context)),
       1 => (
           Icons.water_drop_outlined,
           'زيوت',
@@ -739,6 +757,10 @@ class _ShellState extends State<Shell> {
         ),
       _ => (Icons.add, 'مصروف', () => addExpense(context)),
     };
+    return _quickFab(icon, label, action);
+  }
+
+  Widget _quickFab(IconData icon, String label, VoidCallback action) {
     return SizedBox(
       width: 64,
       height: 64,
@@ -751,7 +773,7 @@ class _ShellState extends State<Shell> {
         },
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 22),
-          Text(label, style: cairo(11, FontWeight.w700, Colors.white)),
+          Text(label, style: cairo(10, FontWeight.w700, Colors.white)),
         ]),
       ),
     );
@@ -1333,6 +1355,16 @@ class _UsersPageState extends State<UsersPage> {
 }
 
 // صفحة 1: أسماء العطور
+// إضافة زيت جديد: اسم، وبعدين شاشة الصورة والأسعار
+Future<void> addPerfume(BuildContext context) async {
+  final r = await ask(context, 'إضافة زيت', ['اسم الزيت']);
+  if (r == null || r[0].isEmpty || !context.mounted) return;
+  final ok = await send(context, () => supa.from('names').upsert({'name': r[0]}));
+  if (ok && context.mounted) {
+    await showDialog(context: context, builder: (_) => EditDialog(r[0]));
+  }
+}
+
 class NamesPage extends StatefulWidget {
   const NamesPage({super.key});
   @override
@@ -1360,15 +1392,7 @@ class _NamesPageState extends State<NamesPage> {
   String query = '';
   String filter = 'الكل';
 
-  Future<void> add() async {
-    final r = await ask(context, 'إضافة عطر', ['اسم العطر']);
-    if (r == null || r[0].isEmpty || !mounted) return;
-    final ok = await send(context, () => supa.from('names').upsert({'name': r[0]}));
-    // نفتح التعديل على طول عشان تختار الصورة والأسعار
-    if (ok && mounted) {
-      await showDialog(context: context, builder: (_) => EditDialog(r[0]));
-    }
-  }
+  Future<void> add() => addPerfume(context);
 
   Widget card(String n) {
     final prices = [
@@ -1436,6 +1460,18 @@ class _NamesPageState extends State<NamesPage> {
       ),
     );
   }
+
+  // شريط الأقسام: الزيوت / تونة / جيفت
+  Widget catChips() => Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final c in const ['الزيوت', 'تونة', 'جيفت'])
+          ChoiceChip(
+            label: Text(c, style: const TextStyle(fontWeight: FontWeight.w700)),
+            selected: storeCat.value == c,
+            selectedColor: purple,
+            labelStyle: TextStyle(color: storeCat.value == c ? Colors.white : Colors.black87),
+            onSelected: (_) => setState(() => storeCat.value = c),
+          ),
+      ]);
 
   static const purple = Color(0xFF6A2FC8);
   static const lilac = Color(0xFFF2E9FF);
@@ -1515,6 +1551,9 @@ class _NamesPageState extends State<NamesPage> {
             (filter == 'الكل' || (filter == 'المفضلة' ? favOf(n) : catOf(n) == filter)))
         .toList();
     final best = bestSellers(shown);
+    final cat = storeCat.value;
+    final isOil = cat == 'الزيوت';
+    final items = isOil ? <Map<String, dynamic>>[] : storeRows(storeTables[cat]!);
     return ColoredBox(
       color: pageBg,
       child: CustomScrollView(slivers: [
@@ -1531,21 +1570,27 @@ class _NamesPageState extends State<NamesPage> {
               ),
             ),
             const SizedBox(height: 12),
-            heading('كل العطور'),
+            heading('الأقسام'),
+            catChips(),
           ]),
         ),
-        if (shown.isEmpty)
+        if (isOil && shown.isEmpty)
+          SliverToBoxAdapter(
+              child: emptyNote(
+                icon: Icons.inventory_2_outlined,
+                text: 'مفيش عطور لسه',
+                hint: 'ضيف أول زيت من زرار الإضافة تحت، وبعدين يظهر هنا.',
+                button: 'روح للمشتريات',
+                onTap: () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const PurchasesPage())),
+              )),
+        if (!isOil && items.isEmpty)
           SliverToBoxAdapter(
               child: Padding(
-                  padding: EdgeInsets.zero,
-                  child: emptyNote(
-                    icon: Icons.inventory_2_outlined,
-                    text: 'مفيش عطور لسه',
-                    hint: 'ضيف أول عطر من المشتريات، وبعدين يظهر هنا.',
-                    button: 'روح للمشتريات',
-                    onTap: () => Navigator.push(context,
-                        MaterialPageRoute(builder: (_) => const PurchasesPage())),
-                  ))),
+                  padding: const EdgeInsets.symmetric(vertical: 40),
+                  child: Center(
+                      child: Text('مفيش $cat لسه، ضيف أول واحد من زرار الإضافة تحت',
+                          style: const TextStyle(color: Colors.black54))))),
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverGrid.builder(
@@ -1554,15 +1599,10 @@ class _NamesPageState extends State<NamesPage> {
                 mainAxisSpacing: 14,
                 crossAxisSpacing: 14,
                 childAspectRatio: .68),
-            itemCount: shown.length,
-            itemBuilder: (_, i) => card(shown[i]),
+            itemCount: isOil ? shown.length : items.length,
+            itemBuilder: (_, i) =>
+                isOil ? card(shown[i]) : storeCard(context, storeTables[cat]!, items[i]),
           ),
-        ),
-        SliverToBoxAdapter(
-          child: TextButton.icon(
-              onPressed: add,
-              icon: const Icon(Icons.add, color: purple),
-              label: const Text('إضافة عطر', style: TextStyle(color: purple))),
         ),
         const SliverToBoxAdapter(child: SizedBox(height: 100)),
       ]),
