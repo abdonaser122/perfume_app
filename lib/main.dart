@@ -766,6 +766,7 @@ class _SideMenuState extends State<SideMenu> {
               tabItem(Icons.storefront_outlined, 'متجر', 0),
               tabItem(Icons.payments_outlined, 'مصاريف', 2),
               tabItem(Icons.inventory_2_outlined, 'المخزون', 1),
+              item(Icons.shopping_cart_outlined, 'المشتريات', () => open(const PurchasesPage())),
               const Divider(color: Colors.white24),
               item(Icons.notifications_outlined, 'التنبيهات', () => open(const AlertsPage()),
                   badge: alertsOn ? lowOil.length : 0),
@@ -2181,15 +2182,6 @@ class MonthPage extends StatelessWidget {
         .order('created_at', ascending: false);
   }
 
-  Future<void> addOil(BuildContext context) async {
-    final r = await ask(context, 'إضافة كمية الزيت', ['الكمية بالجرام'], numbers: true);
-    if (r == null || !context.mounted) return;
-    final g = num.tryParse(r[0]);
-    if (g == null || g <= 0) return toast(context, 'الوزن غير صحيح');
-    await send(context,
-        () => supa.rpc('add_oil', params: {'p_base': base, 'p_grams': g}));
-  }
-
   Future<void> cancel(BuildContext context, Map s) async {
     final yes = await showDialog<bool>(
       context: context,
@@ -2218,8 +2210,6 @@ class MonthPage extends StatelessWidget {
               return ListView(padding: const EdgeInsets.all(16), children: [
                 Text('الوزن المتبقي: ${oilOf(base)} جم',
                     style: const TextStyle(fontSize: 20)),
-                TextButton(
-                    onPressed: () => addOil(context), child: const Text('إضافة زيت')),
                 Text('من أول الشهر: $count عبوة  |  $grams جم  |  ${money(sum(sales))}',
                     style: const TextStyle(fontSize: 16, color: purple)),
                 const Divider(),

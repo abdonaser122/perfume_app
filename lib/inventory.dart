@@ -264,43 +264,24 @@ class _StockPageState extends State<StockPage> {
         ),
       );
 
-  // صف مقاس الزجاجة: الاسم، وعدد المباع في الفترة، والباقي اللي بتعدله بإيدك
+  // صف مقاس الزجاجة: عدد المباع في الفترة، والباقي (بيتزود من المشتريات بس)
   Widget bottleRow(int size, num sold, num remaining) {
-    final bottle = tabStyle('bottle');
-    final tint = bottle.tint;
-    Future<void> change(int by) => send(
-        context,
-        () => supa.from('inv_items').upsert({
-              'tab': 'bottle',
-              'name': '$size مل',
-              'color': bottle.color,
-              'icon': bottle.icon,
-              'price': 0,
-              'qty': remaining + by < 0 ? 0 : remaining + by,
-            }));
+    final tint = tabStyle('bottle').tint;
     return Card(
       elevation: 0,
       color: tint.withAlpha(18),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(children: [
           Expanded(child: Text('$size مل', style: cairo(16, FontWeight.w800))),
           Column(children: [
             Text('عدد المباع', style: cairo(12, FontWeight.w600, Colors.black54)),
             Text(trim(sold), style: cairo(20, FontWeight.w900, tint)),
           ]),
-          const SizedBox(width: 12),
+          const SizedBox(width: 20),
           Column(children: [
             Text('الباقي', style: cairo(12, FontWeight.w600, Colors.black54)),
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              IconButton(
-                  onPressed: remaining < 1 ? null : () => change(-1),
-                  icon: const Icon(Icons.remove_circle_outline)),
-              Text(trim(remaining), style: cairo(18, FontWeight.w900)),
-              IconButton(
-                  onPressed: () => change(1),
-                  icon: const Icon(Icons.add_circle_outline)),
-            ]),
+            Text(trim(remaining), style: cairo(20, FontWeight.w900)),
           ]),
         ]),
       ),
@@ -678,15 +659,6 @@ class ItemsPage extends StatelessWidget {
         builder: (context, _, __) {
           final s = tabStyle(tab);
           final items = _itemRows.where((r) => r['tab'] == tab).toList();
-
-          Future<void> change(Map r, int by) => send(
-              context,
-              () => supa
-                  .from('inv_items')
-                  .update({'qty': (r['qty'] as num) + by})
-                  .eq('tab', tab)
-                  .eq('name', r['name']));
-
           return Scaffold(
             appBar: AppBar(title: Text(s.name, style: cairo(22, FontWeight.w800))),
             body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -706,15 +678,7 @@ class ItemsPage extends StatelessWidget {
                     ),
                     title: Text(r['name'], style: cairo(15, FontWeight.w800)),
                     subtitle: Text(money(r['price']), style: cairo(12)),
-                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      IconButton(
-                          onPressed: (r['qty'] as num) < 1 ? null : () => change(r, -1),
-                          icon: const Icon(Icons.remove_circle_outline)),
-                      Text(trim(r['qty']), style: cairo(17, FontWeight.w900)),
-                      IconButton(
-                          onPressed: () => change(r, 1),
-                          icon: const Icon(Icons.add_circle_outline)),
-                    ]),
+                    trailing: Text(trim(r['qty']), style: cairo(18, FontWeight.w900)),
                   ),
                 ),
             ]),
@@ -724,6 +688,119 @@ class ItemsPage extends StatelessWidget {
                 onPressed: () => editSheet(context, tab: tab, adding: true)),
           );
         },
+      );
+}
+
+// ---------- المشتريات: كل الإضافات من هنا بس ----------
+
+class PurchasesPage extends StatefulWidget {
+  const PurchasesPage({super.key});
+  @override
+  State<PurchasesPage> createState() => _PurchasesPageState();
+}
+
+class _PurchasesPageState extends State<PurchasesPage> {
+  static const kindNames = {'oil': 'زيت', 'bottle': 'ازازة', 'custom': 'صنف'};
+
+  Future<List<Map<String, dynamic>>> log() async => supa
+      .from('purchases')
+      .select()
+      .order('id', ascending: false)
+      .limit(100);
+
+  Future<void> add(String kind, String name, String unit) async {
+    final r = await ask(context, 'إضافة $name', [unit], numbers: true);
+    if (r == null || !mounted) return;
+    final v = num.tryParse(r[0].trim());
+    if (v == null || v <= 0) return toast(context, 'اكتب الكمية صح');
+    final ok = await send(
+        context,
+        () => supa.rpc('add_purchase', params: {
+              'p_kind': kind,
+              'p_name': name,
+              'p_amount': v,
+              'p_by': supa.auth.currentUser?.email ?? '-',
+            }));
+    if (ok && mounted) {
+      toast(context, 'تمت الإضافة');
+      setState(() {});
+    }
+  }
+
+  Widget section(String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+        child: Text(title, style: cairo(18, FontWeight.w800)),
+      );
+
+  Widget tile(String title, String trailing, Color color, VoidCallback onTap) => Card(
+        elevation: 0,
+        color: color.withAlpha(18),
+        child: ListTile(
+          onTap: onTap,
+          leading: Icon(Icons.add_circle_outline, color: color),
+          title: Text(title, style: cairo(15, FontWeight.w700)),
+          trailing: Text(trailing, style: cairo(15, FontWeight.w800, color)),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text('المشتريات', style: cairo(22, FontWeight.w800))),
+        body: ValueListenableBuilder(
+          valueListenable: store,
+          builder: (_, __, ___) {
+            // كل الزيوت والأزايز والأصناف اللي في البرنامج بتظهر هنا تلقائي
+            final oilNames = ((store.value?['oil'] ?? {}) as Map).keys.cast<String>().toList()
+              ..sort();
+            final customs = _itemRows.where((r) => r['tab'] == 'custom').toList();
+            final oilTint = tabStyle('oil').tint;
+            final bottleTint = tabStyle('bottle').tint;
+            final customTint = tabStyle('custom').tint;
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              section('الزيوت'),
+              if (oilNames.isEmpty) Text('مفيش زيوت', style: cairo(14)),
+              for (final n in oilNames)
+                tile(n, '${trim(oilOf(n))} جم', oilTint,
+                    () => add('oil', n, 'الكمية بالجرام')),
+              section('الأزايز'),
+              for (final size in sizes)
+                tile(
+                    '$size مل',
+                    '${trim((itemRow('bottle', '$size مل')?['qty'] ?? 0) as num)} باقي',
+                    bottleTint,
+                    () => add('bottle', '$size مل', 'عدد الأزايز')),
+              section('الأصناف'),
+              if (customs.isEmpty)
+                Text('مفيش أصناف، ضيفها من تاب إضافات في المخزون', style: cairo(14)),
+              for (final r in customs)
+                tile('${r['name']}', trim(r['qty']), customTint,
+                    () => add('custom', '${r['name']}', 'العدد')),
+              section('آخر الإضافات'),
+              FutureBuilder(
+                future: log(),
+                builder: (_, snap) {
+                  if (snap.hasError) return Text('مش قادر أجيب الإضافات', style: cairo(14));
+                  final list = snap.data;
+                  if (list == null) return const Center(child: CircularProgressIndicator());
+                  if (list.isEmpty) return Text('لسه مفيش إضافات', style: cairo(14));
+                  return Column(children: [
+                    for (final e in list)
+                      Card(
+                        elevation: 0,
+                        child: ListTile(
+                          title: Text('${kindNames[e['kind']]} · ${e['name']}',
+                              style: cairo(14, FontWeight.w700)),
+                          subtitle: Text(when(e['created_at']), style: cairo(12)),
+                          trailing: Text('+${trim(e['amount'])}',
+                              style: cairo(16, FontWeight.w900, const Color(0xFF1B8A4B))),
+                        ),
+                      ),
+                  ]);
+                },
+              ),
+            ]);
+          },
+        ),
       );
 }
 
