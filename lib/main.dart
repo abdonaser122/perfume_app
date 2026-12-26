@@ -364,41 +364,277 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['العطور', 'المصاريف', 'الجرد'];
+    const titles = ['المتجر', 'الجرد', 'المصاريف'];
     return Scaffold(
+      // القايمة بتطلع من اليمين، وتقدر تسحبها من نص الشاشة
+      drawer: SideMenu(tab: tab, onTab: (i) => setState(() => tab = i)),
+      drawerEdgeDragWidth: MediaQuery.of(context).size.width / 2,
       appBar: AppBar(
         title: Text(offline ? '${titles[tab]} (مفيش اتصال)' : titles[tab]),
-        actions: [
-          IconButton(
-              tooltip: 'تحديث التطبيق',
-              onPressed: () => checkUpdate(context),
-              icon: const Icon(Icons.system_update)),
-          IconButton(onPressed: refresh, icon: const Icon(Icons.refresh)),
-          IconButton(
-              tooltip: 'الإعدادات',
-              onPressed: () => Navigator.push(
-                  context, MaterialPageRoute(builder: (_) => const SettingsPage())),
-              icon: const Icon(Icons.settings)),
-        ],
+        actions: [IconButton(onPressed: refresh, icon: const Icon(Icons.refresh))],
       ),
       body: ValueListenableBuilder(
         valueListenable: store,
         builder: (_, value, __) {
           if (value == null) return const Center(child: CircularProgressIndicator());
-          return const [NamesPage(), MoneyPage(), StockPage()][tab];
+          return const [NamesPage(), StockPage(), MoneyPage()][tab];
         },
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.local_florist), label: 'العطور'),
-          NavigationDestination(icon: Icon(Icons.payments), label: 'المصاريف'),
-          NavigationDestination(icon: Icon(Icons.inventory_2), label: 'الجرد'),
-        ],
+      bottomNavigationBar: CurvedBar(index: tab, onTap: (i) => setState(() => tab = i)),
+    );
+  }
+}
+
+const barColor = Color(0xFF241A5E);
+const barItems = [
+  (Icons.storefront_outlined, 'متجر'),
+  (Icons.inventory_2_outlined, 'جرد'),
+  (Icons.payments_outlined, 'مصاريف'),
+];
+
+// شريط سفلي: دايرة بتتحرك للصفحة المختارة وتحتها تجويف
+class CurvedBar extends StatelessWidget {
+  final int index;
+  final void Function(int) onTap;
+  const CurvedBar({super.key, required this.index, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 92,
+          child: LayoutBuilder(builder: (context, box) {
+            final w = box.maxWidth / barItems.length;
+            return TweenAnimationBuilder<double>(
+              tween: Tween(end: index.toDouble()),
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeInOut,
+              builder: (context, pos, _) {
+                // العربي من اليمين، فأول عنصر على اليمين
+                final x = box.maxWidth - (pos + .5) * w;
+                return Stack(children: [
+                  Positioned.fill(child: CustomPaint(painter: NotchPainter(x))),
+                  Positioned(
+                    left: x - 28,
+                    top: 0,
+                    child: Container(
+                      width: 56,
+                      height: 56,
+                      decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                              colors: [Color(0xFF4F46E5), Color(0xFFC026D3)])),
+                      child: Icon(barItems[index].$1, color: Colors.white),
+                    ),
+                  ),
+                  Row(children: [
+                    for (var i = 0; i < barItems.length; i++)
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => onTap(i),
+                          child: SizedBox(
+                            height: 92,
+                            child:
+                                Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                              if (i != index) Icon(barItems[i].$1, color: Colors.white70),
+                              const SizedBox(height: 4),
+                              Text(barItems[i].$2,
+                                  style: TextStyle(
+                                      color: i == index ? Colors.white : Colors.white70)),
+                              const SizedBox(height: 8),
+                            ]),
+                          ),
+                        ),
+                      ),
+                  ]),
+                ]);
+              },
+            );
+          }),
+        ),
+      );
+}
+
+class NotchPainter extends CustomPainter {
+  final double x;
+  const NotchPainter(this.x);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const top = 28.0;
+    final path = Path()
+      ..moveTo(0, top)
+      ..lineTo(x - 56, top)
+      ..cubicTo(x - 32, top, x - 36, top + 36, x, top + 36)
+      ..cubicTo(x + 36, top + 36, x + 32, top, x + 56, top)
+      ..lineTo(size.width, top)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = barColor);
+  }
+
+  @override
+  bool shouldRepaint(NotchPainter old) => old.x != x;
+}
+
+// العطور اللي زيتها قرب يخلص (أقل من 100 جم)
+List<String> get lowOil => [
+      for (final e in ((store.value?['oil'] ?? {}) as Map).entries)
+        if (e.value < 100) e.key as String
+    ];
+
+class SideMenu extends StatefulWidget {
+  final int tab;
+  final void Function(int) onTab;
+  const SideMenu({super.key, required this.tab, required this.onTab});
+  @override
+  State<SideMenu> createState() => _SideMenuState();
+}
+
+class _SideMenuState extends State<SideMenu> {
+  Map<String, dynamic> get meta => supa.auth.currentUser?.userMetadata ?? {};
+  String get email => supa.auth.currentUser?.email ?? '';
+
+  Future<void> changePhoto() async {
+    try {
+      final file = await ImagePicker()
+          .pickImage(source: ImageSource.gallery, maxWidth: 300, imageQuality: 70);
+      if (file == null) return;
+      final path = 'avatar-${DateTime.now().microsecondsSinceEpoch}.jpg';
+      await supa.storage.from('perfumes').uploadBinary(path, await file.readAsBytes(),
+          fileOptions: const FileOptions(contentType: 'image/jpeg'));
+      final url = supa.storage.from('perfumes').getPublicUrl(path);
+      await supa.auth.updateUser(UserAttributes(data: {'avatar': url}));
+      if (mounted) setState(() {});
+    } catch (_) {
+      if (mounted) toast(context, 'مقدرتش أغير الصورة');
+    }
+  }
+
+  Future<void> changeName() async {
+    final r = await ask(context, 'اسمك', ['الاسم']);
+    if (r == null || r[0].isEmpty) return;
+    try {
+      await supa.auth.updateUser(UserAttributes(data: {'name': r[0]}));
+      if (mounted) setState(() {});
+    } catch (_) {
+      if (mounted) toast(context, 'مقدرتش أغير الاسم');
+    }
+  }
+
+  Widget item(IconData icon, String label, VoidCallback onTap,
+          {bool selected = false, int badge = 0}) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        child: Material(
+          color: selected ? Colors.white24 : Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+          child: ListTile(
+            iconColor: Colors.white,
+            textColor: Colors.white,
+            leading: Icon(icon),
+            title: Text(label, style: const TextStyle(fontSize: 17)),
+            trailing: badge > 0 ? Badge(label: Text('$badge')) : null,
+            onTap: onTap,
+          ),
+        ),
+      );
+
+  // صفحة جوه التطبيق
+  Widget tabItem(IconData icon, String label, int i) => item(icon, label, () {
+        Navigator.pop(context);
+        widget.onTab(i);
+      }, selected: widget.tab == i);
+
+  void open(Widget page) {
+    final nav = Navigator.of(context);
+    nav.pop();
+    nav.push(MaterialPageRoute(builder: (_) => page));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String? avatar = meta['avatar'];
+    return Drawer(
+      backgroundColor: barColor,
+      child: SafeArea(
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              CircleAvatar(
+                radius: 26,
+                backgroundColor: Colors.white,
+                child: Padding(
+                    padding: const EdgeInsets.all(7),
+                    child: Image.asset('assets/logo.png')),
+              ),
+              const SizedBox(width: 12),
+              const Text('perfume',
+                  style: TextStyle(
+                      color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold)),
+            ]),
+          ),
+          Expanded(
+            child: ListView(padding: EdgeInsets.zero, children: [
+              tabItem(Icons.storefront_outlined, 'متجر', 0),
+              tabItem(Icons.payments_outlined, 'مصاريف', 2),
+              tabItem(Icons.inventory_2_outlined, 'الجرد', 1),
+              const Divider(color: Colors.white24),
+              item(Icons.notifications_outlined, 'التنبيهات', () => open(const AlertsPage()),
+                  badge: lowOil.length),
+              if (isAdmin)
+                item(Icons.groups_outlined, 'فريقي', () => open(const UsersPage())),
+              item(Icons.system_update, 'تحديث التطبيق', () => checkUpdate(context)),
+              item(Icons.settings_outlined, 'الإعدادات', () => open(const SettingsPage())),
+            ]),
+          ),
+          const Divider(color: Colors.white24, height: 1),
+          ListTile(
+            contentPadding: const EdgeInsets.all(12),
+            textColor: Colors.white,
+            leading: GestureDetector(
+              onTap: changePhoto,
+              child: CircleAvatar(
+                radius: 26,
+                backgroundImage: avatar == null ? null : NetworkImage(avatar),
+                child: avatar == null ? const Icon(Icons.add_a_photo_outlined) : null,
+              ),
+            ),
+            title: Text(meta['name'] ?? email.split('@').first,
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(userName(email), style: const TextStyle(color: Colors.white60)),
+            onTap: changeName,
+          ),
+        ]),
       ),
     );
   }
+}
+
+class AlertsPage extends StatelessWidget {
+  const AlertsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('التنبيهات')),
+        body: ValueListenableBuilder(
+          valueListenable: store,
+          builder: (_, __, ___) => ListView(padding: const EdgeInsets.all(16), children: [
+            if (lowOil.isEmpty) const Text('مفيش تنبيهات'),
+            for (final n in lowOil)
+              ListTile(
+                leading: const Icon(Icons.warning_amber, color: Colors.orange),
+                title: Text(n),
+                subtitle: Text('الزيت قرب يخلص: ${oilOf(n)} جم'),
+                onTap: () => Navigator.push(
+                    context, MaterialPageRoute(builder: (_) => MonthPage(n))),
+              ),
+          ]),
+        ),
+      );
 }
 
 bool get isAdmin => supa.auth.currentUser?.appMetadata['role'] == 'admin';
