@@ -14,7 +14,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable}
       - run: flutter create . --platforms=android --project-name perfume_app
-      - run: sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/><application#' android/app/src/main/AndroidManifest.xml
+      - run: sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/><application#' android/app/src/main/AndroidManifest.xml
       - name: App name and icon
         run: |
           cp -r android_res/. android/app/src/main/res/

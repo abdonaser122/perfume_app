@@ -4,8 +4,9 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 const purple = Color(0xFF6A2C9B);
 const lilac = Color(0xFFEEE3F8);
@@ -28,37 +29,113 @@ SupabaseClient get supa => Supabase.instance.client;
 const buildNumber = int.fromEnvironment('BUILD');
 const releases = 'https://github.com/abdonaser122/perfume_app/releases';
 
-Future<void> checkUpdate(BuildContext context) async {
+// silent: الفحص التلقائي أول ما التطبيق يفتح، من غير أي رسائل
+Future<void> checkUpdate(BuildContext context, {bool silent = false}) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  void say(String t) {
+    if (!silent && context.mounted) toast(context, t);
+  }
+
   try {
     final request = await client.getUrl(Uri.parse(
         'https://api.github.com/repos/abdonaser122/perfume_app/releases/latest'));
     final response = await request.close();
     final body = await response.transform(utf8.decoder).join();
-    if (!context.mounted) return;
-    if (response.statusCode != 200) return toast(context, 'مفيش تحديثات متاحة دلوقتي');
+    if (response.statusCode != 200) return say('مفيش تحديثات متاحة دلوقتي');
     final latest = int.tryParse('${jsonDecode(body)['tag_name']}'.substring(1)) ?? 0;
-    if (latest <= buildNumber) return toast(context, 'عندك آخر نسخة');
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('فيه تحديث جديد'),
-        content: const Text('هينزل ملف التطبيق، افتحه ودوس تثبيت.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('بعدين')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('تحميل')),
-        ],
-      ),
-    );
-    if (yes != true) return;
-    final opened = await launchUrl(Uri.parse('$releases/latest/download/app-release.apk'),
-        mode: LaunchMode.externalApplication);
-    if (!opened && context.mounted) toast(context, 'مقدرتش أفتح لينك التحميل');
+    if (latest <= buildNumber) return say('عندك آخر نسخة');
+    if (!context.mounted) return;
+    await showDialog(
+        context: context, barrierDismissible: false, builder: (_) => const UpdateDialog());
   } catch (_) {
-    if (context.mounted) toast(context, 'مشكلة في الاتصال');
+    say('مشكلة في الاتصال');
   } finally {
     client.close();
   }
+}
+
+class UpdateDialog extends StatefulWidget {
+  const UpdateDialog({super.key});
+  @override
+  State<UpdateDialog> createState() => _UpdateDialogState();
+}
+
+class _UpdateDialogState extends State<UpdateDialog> {
+  double? progress;
+  String error = '';
+
+  bool get downloading => progress != null && progress! < 1;
+
+  Future<void> update() async {
+    setState(() {
+      progress = 0;
+      error = '';
+    });
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request =
+          await client.getUrl(Uri.parse('$releases/latest/download/app-release.apk'));
+      final response = await request.close();
+      if (response.statusCode != 200) throw const HttpException('download');
+      final file = File('${(await getTemporaryDirectory()).path}/perfume-update.apk');
+      final sink = file.openWrite();
+      var received = 0;
+      try {
+        await for (final chunk in response.timeout(const Duration(seconds: 30))) {
+          sink.add(chunk);
+          received += chunk.length;
+          if (mounted && response.contentLength > 0) {
+            setState(() => progress = received / response.contentLength);
+          }
+        }
+      } finally {
+        await sink.close();
+      }
+      if (mounted) setState(() => progress = 1);
+      final result = await OpenFilex.open(file.path);
+      if (result.type != ResultType.done && mounted) {
+        setState(() => error = 'اسمح للتطبيق بتثبيت التحديثات وحاول تاني');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          progress = null;
+          error = 'التحميل ما كملش، حاول تاني';
+        });
+      }
+    } finally {
+      client.close();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: !downloading,
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+          title: const Text('فيه تحديث جديد 🎉'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('بياناتك هتفضل زي ما هي.'),
+            if (progress != null) ...[
+              const SizedBox(height: 20),
+              LinearProgressIndicator(value: progress, minHeight: 6),
+              const SizedBox(height: 8),
+              Text('${(progress! * 100).round()}%'),
+            ],
+            if (error.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(error, style: const TextStyle(color: Colors.red)),
+            ],
+          ]),
+          actions: [
+            TextButton(
+                onPressed: downloading ? null : () => Navigator.pop(context),
+                child: const Text('بعدين')),
+            FilledButton(
+                onPressed: downloading ? null : update, child: const Text('حدّث دلوقتي')),
+          ],
+        ),
+      );
 }
 
 // كل بيانات التطبيق، والصفحات بتتحدث لما تتغير
@@ -351,6 +428,8 @@ class _ShellState extends State<Shell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => checkUpdate(context, silent: true));
     // تحديث الجلسة عشان صلاحيات المستخدم تبقى آخر حاجة
     supa.auth.refreshSession().then((_) => refresh(), onError: (_) => refresh());
     timer = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
