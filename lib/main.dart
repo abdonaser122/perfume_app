@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:open_filex/open_filex.dart';
@@ -465,6 +466,7 @@ class _ShellState extends State<Shell> {
     super.initState();
     WidgetsBinding.instance
         .addPostFrameCallback((_) => checkUpdate(context, silent: true));
+    if (isAdmin) supa.rpc('auto_backup').then((_) {}, onError: (_) {});
     // تحديث الجلسة عشان صلاحيات المستخدم تبقى آخر حاجة
     supa.auth.refreshSession().then((_) => refresh(), onError: (_) => refresh());
     timer = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
@@ -698,7 +700,7 @@ class _SideMenuState extends State<SideMenu> {
               tabItem(Icons.inventory_2_outlined, 'الجرد', 1),
               const Divider(color: Colors.white24),
               item(Icons.notifications_outlined, 'التنبيهات', () => open(const AlertsPage()),
-                  badge: lowOil.length),
+                  badge: alertsOn ? lowOil.length : 0),
               if (isAdmin)
                 item(Icons.groups_outlined, 'فريقي', () => open(const UsersPage())),
               item(Icons.system_update, 'تحديث التطبيق', () => checkUpdate(context)),
@@ -754,43 +756,233 @@ class AlertsPage extends StatelessWidget {
 bool get isAdmin => supa.auth.currentUser?.appMetadata['role'] == 'admin';
 String userName(String email) => email.replaceAll('@perfume.app', '');
 
-class SettingsPage extends StatelessWidget {
+bool get alertsOn => supa.auth.currentUser?.userMetadata?['alerts'] != false;
+
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  bool busy = false;
+
+  Map<String, dynamic> get meta => supa.auth.currentUser?.userMetadata ?? {};
+  String get email => supa.auth.currentUser?.email ?? '';
+  String get name => meta['name'] ?? email.split('@').first;
+
+  Future<void> attempt(Future<void> Function() action, [String? done]) async {
+    setState(() => busy = true);
+    try {
+      await action();
+      if (done != null && mounted) toast(context, done);
+    } on PostgrestException catch (e) {
+      if (mounted) toast(context, e.message);
+    } on AuthException catch (e) {
+      if (mounted) toast(context, e.message);
+    } catch (_) {
+      if (mounted) toast(context, 'العملية ما تمتش، حاول تاني');
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> setMeta(Map<String, dynamic> data) =>
+      attempt(() => supa.auth.updateUser(UserAttributes(data: data)));
+
+  Future<void> changePhoto() => attempt(() async {
+        final file = await ImagePicker()
+            .pickImage(source: ImageSource.gallery, maxWidth: 300, imageQuality: 70);
+        if (file == null) return;
+        final path = 'avatar-${DateTime.now().microsecondsSinceEpoch}.jpg';
+        await supa.storage.from('perfumes').uploadBinary(path, await file.readAsBytes(),
+            fileOptions: const FileOptions(contentType: 'image/jpeg'));
+        final url = supa.storage.from('perfumes').getPublicUrl(path);
+        await supa.auth.updateUser(UserAttributes(data: {'avatar': url}));
+      });
+
+  Future<void> changeName() async {
+    final r = await ask(context, 'اسمك', ['الاسم']);
+    if (r != null && r[0].isNotEmpty) await setMeta({'name': r[0]});
+  }
+
+  Future<void> changePassword() async {
+    final r = await ask(context, 'تغيير الباسورد', ['الباسورد الجديد', 'اكتبه تاني']);
+    if (r == null || !mounted) return;
+    if (r[0].length < 8) return toast(context, 'الباسورد 8 حروف على الأقل');
+    if (r[0] != r[1]) return toast(context, 'الباسوردين مش زي بعض');
+    await attempt(() => supa.auth.updateUser(UserAttributes(password: r[0])),
+        'تم تغيير الباسورد');
+  }
+
+  Future<bool> sure(String text) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(content: Text(text), actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('أيوه')),
+        ]),
+      ) ??
+      false;
+
+  static const warning =
+      'كل البيانات الحالية هتتستبدل ببيانات النسخة. متأكد؟';
+
+  Future<void> download() => attempt(() async {
+        final data = await supa.rpc('backup_data');
+        final day = DateTime.now().toString().substring(0, 10);
+        final path = await FilePicker.platform.saveFile(
+            fileName: 'perfume-backup-$day.json',
+            bytes: utf8.encode(jsonEncode(data)));
+        if (path != null && mounted) toast(context, 'تم حفظ النسخة');
+      });
+
+  Future<void> restoreFile() => attempt(() async {
+        final picked = await FilePicker.platform.pickFiles(withData: true);
+        final bytes = picked?.files.single.bytes;
+        if (bytes == null) return;
+        final Map<String, dynamic> data;
+        try {
+          data = Map<String, dynamic>.from(jsonDecode(utf8.decode(bytes)) as Map);
+        } catch (_) {
+          if (mounted) toast(context, 'ده مش ملف نسخة احتياطية');
+          return;
+        }
+        if (!await sure(warning)) return;
+        await supa.rpc('restore_data', params: {'p': data});
+        await reload();
+        if (mounted) toast(context, 'تم الاسترجاع');
+      });
+
+  Future<void> restoreAuto() => attempt(() async {
+        final list = await supa.rpc('auto_backups') as List;
+        if (!mounted) return;
+        if (list.isEmpty) return toast(context, 'لسه مفيش نسخ تلقائية');
+        final id = await showDialog<int>(
+          context: context,
+          builder: (c) => SimpleDialog(title: const Text('اختار النسخة'), children: [
+            for (final b in list)
+              SimpleDialogOption(
+                  onPressed: () => Navigator.pop(c, b['id'] as int),
+                  child: Text(when(b['at']))),
+          ]),
+        );
+        if (id == null || !await sure(warning)) return;
+        await supa.rpc('restore_auto', params: {'p_id': id});
+        await reload();
+        if (mounted) toast(context, 'تم الاسترجاع');
+      });
+
+  Widget section(String title, List<Widget> rows) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
+          child: Text(title, style: const TextStyle(color: Colors.black54)),
+        ),
+        Card(
+          margin: EdgeInsets.zero,
+          color: Colors.white,
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: rows),
+        ),
+      ]);
+
+  Widget row(IconData icon, String title,
+          {String? sub, VoidCallback? onTap, bool red = false}) =>
+      ListTile(
+        leading: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+              color: red ? const Color(0xFFFFEBEE) : const Color(0xFFEEF0FF),
+              borderRadius: BorderRadius.circular(12)),
+          child: Icon(icon, color: red ? Colors.red : const Color(0xFF6366F1)),
+        ),
+        title: Text(title,
+            style: TextStyle(fontWeight: FontWeight.bold, color: red ? Colors.red : null)),
+        subtitle: sub == null ? null : Text(sub),
+        trailing: onTap == null || red ? null : const Icon(Icons.chevron_right),
+        onTap: busy ? null : onTap,
+      );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('الإعدادات')),
-        body: ListView(children: [
-          ListTile(
-            leading: const Icon(Icons.person),
-            title: Text(userName(supa.auth.currentUser?.email ?? '')),
-            subtitle: Text(isAdmin ? 'مدير' : 'موظف'),
-          ),
-          if (isAdmin)
-            ListTile(
-              leading: const Icon(Icons.group),
-              title: const Text('المستخدمين'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(
-                  context, MaterialPageRoute(builder: (_) => const UsersPage())),
+  Widget build(BuildContext context) {
+    final String? avatar = meta['avatar'];
+    return Scaffold(
+      backgroundColor: const Color(0xFFF3F3FC),
+      appBar: AppBar(
+        title: const Text('الإعدادات'),
+        backgroundColor: const Color(0xFFF3F3FC),
+        bottom: busy
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(4), child: LinearProgressIndicator())
+            : null,
+      ),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Card(
+          margin: EdgeInsets.zero,
+          color: Colors.white,
+          child: ListTile(
+            contentPadding: const EdgeInsets.all(16),
+            leading: CircleAvatar(
+              radius: 28,
+              backgroundImage: avatar == null ? null : NetworkImage(avatar),
+              child: avatar == null ? const Icon(Icons.person) : null,
             ),
-          ListTile(
-            leading: const Icon(Icons.system_update),
-            title: const Text('تحديث التطبيق'),
-            subtitle: const Text('النسخة $buildNumber'),
-            onTap: () => checkUpdate(context),
+            title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(userName(email)),
           ),
-          ListTile(
-            leading: const Icon(Icons.logout),
-            title: const Text('تسجيل الخروج'),
-            onTap: () {
-              Navigator.pop(context);
-              store.value = null;
-              supa.auth.signOut();
-            },
-          ),
+        ),
+        section('تفاصيل الحساب', [
+          row(Icons.camera_alt_outlined, 'صورتك الشخصية',
+              sub: 'دوس عشان تغيرها', onTap: changePhoto),
+          if (avatar != null)
+            row(Icons.delete_outline, 'شيل الصورة',
+                red: true, onTap: () => setMeta({'avatar': null})),
+          row(Icons.person_outline, 'اسمك', sub: name, onTap: changeName),
+          row(Icons.mail_outline, email.endsWith('@perfume.app') ? 'اليوزر' : 'الإيميل',
+              sub: userName(email)),
+          if (isAdmin)
+            row(Icons.group_outlined, 'المستخدمين',
+                onTap: () => Navigator.push(
+                    context, MaterialPageRoute(builder: (_) => const UsersPage()))),
         ]),
-      );
+        if (isAdmin) ...[
+          section('النسخ الاحتياطي', [
+            row(Icons.download, 'تنزيل نسخة احتياطية', onTap: download),
+            row(Icons.upload, 'استرجاع من نسخة', onTap: restoreFile),
+            row(Icons.history, 'استرجاع النسخة التلقائية', onTap: restoreAuto),
+          ]),
+          const Padding(
+            padding: EdgeInsets.all(8),
+            child: Text(
+                'النسخة فيها المبيعات والمصاريف والخزنة والعطور، فاحفظها في مكان آمن.',
+                style: TextStyle(color: Colors.black54, fontSize: 13)),
+          ),
+        ],
+        section('الأمان', [
+          row(Icons.lock_reset, 'تغيير الباسورد', onTap: changePassword),
+        ]),
+        section('التطبيق', [
+          SwitchListTile(
+            secondary: const Icon(Icons.notifications_outlined, color: Color(0xFF6366F1)),
+            title: const Text('التنبيهات', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text('عداد الزيت اللي قرب يخلص'),
+            value: alertsOn,
+            onChanged: busy ? null : (v) => setMeta({'alerts': v}),
+          ),
+          row(Icons.system_update, 'تحديث التطبيق',
+              sub: 'النسخة $buildNumber', onTap: () => checkUpdate(context)),
+        ]),
+        section('الخروج', [
+          row(Icons.logout, 'تسجيل خروج', red: true, onTap: () {
+            Navigator.pop(context);
+            store.value = null;
+            supa.auth.signOut();
+          }),
+        ]),
+      ]),
+    );
+  }
 }
 
 class UsersPage extends StatefulWidget {
