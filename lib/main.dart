@@ -292,7 +292,13 @@ class _LoginState extends State<Login> {
                           decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(18),
                               gradient: const LinearGradient(
-                                  colors: [Color(0xFF4F46E5), Color(0xFF8B5CF6)])),
+                                  colors: [Color(0xFF4F46E5), Color(0xFF8B5CF6)]),
+                              boxShadow: const [
+                                BoxShadow(
+                                    color: Color(0x666366F1),
+                                    blurRadius: 18,
+                                    offset: Offset(0, 8))
+                              ]),
                           child: Center(
                             child: Text(busy ? 'استنى...' : 'دخول',
                                 style: const TextStyle(
