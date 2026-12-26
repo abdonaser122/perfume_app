@@ -264,6 +264,49 @@ class _StockPageState extends State<StockPage> {
         ),
       );
 
+  // صف مقاس الزجاجة: الاسم، وعدد المباع في الفترة، والباقي اللي بتعدله بإيدك
+  Widget bottleRow(int size, num sold, num remaining) {
+    final bottle = tabStyle('bottle');
+    final tint = bottle.tint;
+    Future<void> change(int by) => send(
+        context,
+        () => supa.from('inv_items').upsert({
+              'tab': 'bottle',
+              'name': '$size مل',
+              'color': bottle.color,
+              'icon': bottle.icon,
+              'price': 0,
+              'qty': remaining + by < 0 ? 0 : remaining + by,
+            }));
+    return Card(
+      elevation: 0,
+      color: tint.withAlpha(18),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Row(children: [
+          Expanded(child: Text('$size مل', style: cairo(16, FontWeight.w800))),
+          Column(children: [
+            Text('عدد المباع', style: cairo(12, FontWeight.w600, Colors.black54)),
+            Text(trim(sold), style: cairo(20, FontWeight.w900, tint)),
+          ]),
+          const SizedBox(width: 12),
+          Column(children: [
+            Text('الباقي', style: cairo(12, FontWeight.w600, Colors.black54)),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                  onPressed: remaining < 1 ? null : () => change(-1),
+                  icon: const Icon(Icons.remove_circle_outline)),
+              Text(trim(remaining), style: cairo(18, FontWeight.w900)),
+              IconButton(
+                  onPressed: () => change(1),
+                  icon: const Icon(Icons.add_circle_outline)),
+            ]),
+          ]),
+        ]),
+      ),
+    );
+  }
+
   // ملخص التاب المختار خلال الفترة
   Widget details(List<Map<String, dynamic>> sales) {
     final s = tabStyle(tab);
@@ -295,8 +338,9 @@ class _StockPageState extends State<StockPage> {
       }
       final total = count.values.fold<num>(0, (a, v) => a + v);
       rows.add(Stat(s.tint, 'الأزايز المتباعة - $label', trim(total)));
-      for (final e in count.entries) {
-        rows.add(line('${e.key} مل', trim(e.value), s.tint));
+      for (final size in sizes) {
+        final remaining = (itemRow('bottle', '$size مل')?['qty'] ?? 0) as num;
+        rows.add(bottleRow(size, count[size] ?? 0, remaining));
       }
     } else {
       final items = _itemRows.where((r) => r['tab'] == tab).toList();
