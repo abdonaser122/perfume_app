@@ -485,7 +485,8 @@ class PageHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final meta = supa.auth.currentUser?.userMetadata ?? {};
     final email = supa.auth.currentUser?.email ?? '';
-    final name = meta['name'] ?? userName(email);
+    // الاسم اللي اتسجل، ولو مفيش بنعرض اليوزر (من غير الإيميل)
+    final name = meta['name'] ?? email.split('@').first;
     final String? avatar = meta['avatar'];
     final greet = DateTime.now().hour < 12 ? 'صباح الخير' : 'مساء الخير';
     // LTR عشان الصورة تفضل على الشمال فعلاً، والكلام جوه بيفضل عربي
@@ -518,7 +519,7 @@ class PageHeader extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(greet, style: cairo(13, FontWeight.w500, Colors.black54)),
-                    Text('أهلاً، $name',
+                    Text(name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: cairo(17, FontWeight.w800)),
