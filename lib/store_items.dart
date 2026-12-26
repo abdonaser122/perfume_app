@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'inventory.dart';
 import 'main.dart';
 
-const storeTables = {'تونة': 'tuna_items', 'جيفت': 'gift_items'};
-const storeAddLabels = {'تونة': 'إضافة تونة', 'جيفت': 'إضافة جيفت'};
+// الأقسام بمعرّفات ثابتة، والأسماء اللي بيشوفها المستخدم بتتغير من الإعدادات
+const storeTables = {'tuna': 'tuna_items', 'gift': 'gift_items'};
 
 List<Map<String, dynamic>> storeRows(String table) => [
       for (final r in (store.value?[table] ?? []) as List) Map<String, dynamic>.from(r as Map)
