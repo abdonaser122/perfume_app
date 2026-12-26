@@ -336,7 +336,8 @@ class _ShellState extends State<Shell> {
   @override
   void initState() {
     super.initState();
-    refresh();
+    // تحديث الجلسة عشان صلاحيات المستخدم تبقى آخر حاجة
+    supa.auth.refreshSession().then((_) => refresh(), onError: (_) => refresh());
     timer = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
   }
 
@@ -359,12 +360,10 @@ class _ShellState extends State<Shell> {
               icon: const Icon(Icons.system_update)),
           IconButton(onPressed: refresh, icon: const Icon(Icons.refresh)),
           IconButton(
-            onPressed: () {
-              store.value = null;
-              supa.auth.signOut();
-            },
-            icon: const Icon(Icons.logout),
-          ),
+              tooltip: 'الإعدادات',
+              onPressed: () => Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => const SettingsPage())),
+              icon: const Icon(Icons.settings)),
         ],
       ),
       body: ValueListenableBuilder(
@@ -385,6 +384,147 @@ class _ShellState extends State<Shell> {
       ),
     );
   }
+}
+
+bool get isAdmin => supa.auth.currentUser?.appMetadata['role'] == 'admin';
+String userName(String email) => email.replaceAll('@perfume.app', '');
+
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('الإعدادات')),
+        body: ListView(children: [
+          ListTile(
+            leading: const Icon(Icons.person),
+            title: Text(userName(supa.auth.currentUser?.email ?? '')),
+            subtitle: Text(isAdmin ? 'مدير' : 'موظف'),
+          ),
+          if (isAdmin)
+            ListTile(
+              leading: const Icon(Icons.group),
+              title: const Text('المستخدمين'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => const UsersPage())),
+            ),
+          ListTile(
+            leading: const Icon(Icons.system_update),
+            title: const Text('تحديث التطبيق'),
+            subtitle: const Text('النسخة $buildNumber'),
+            onTap: () => checkUpdate(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.logout),
+            title: const Text('تسجيل الخروج'),
+            onTap: () {
+              Navigator.pop(context);
+              store.value = null;
+              supa.auth.signOut();
+            },
+          ),
+        ]),
+      );
+}
+
+class UsersPage extends StatefulWidget {
+  const UsersPage({super.key});
+  @override
+  State<UsersPage> createState() => _UsersPageState();
+}
+
+class _UsersPageState extends State<UsersPage> {
+  final name = TextEditingController();
+  final password = TextEditingController();
+  List users = [];
+  bool busy = true;
+
+  @override
+  void initState() {
+    super.initState();
+    call({'action': 'list'});
+  }
+
+  // كل عمليات المستخدمين بتتنفذ على السيرفر وبيتأكد إن اللي طالبها مدير
+  Future<bool> call(Map<String, dynamic> body) async {
+    setState(() => busy = true);
+    var ok = false;
+    try {
+      await supa.functions.invoke('users', body: body);
+      ok = true;
+      final r = await supa.functions.invoke('users', body: {'action': 'list'});
+      users = r.data['users'] as List;
+    } on FunctionException catch (e) {
+      final d = e.details;
+      if (mounted) toast(context, d is Map ? '${d['error'] ?? d}' : 'حصل خطأ');
+    } catch (_) {
+      if (mounted) toast(context, 'مشكلة في الاتصال');
+    }
+    if (mounted) setState(() => busy = false);
+    return ok;
+  }
+
+  Future<void> add() async {
+    final ok = await call(
+        {'action': 'create', 'username': name.text.trim(), 'password': password.text});
+    if (!ok || !mounted) return;
+    name.clear();
+    password.clear();
+    toast(context, 'تم إضافة المستخدم');
+  }
+
+  Future<void> remove(Map u) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(content: Text('حذف ${u['name']}؟'), actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حذف')),
+      ]),
+    );
+    if (yes == true) await call({'action': 'delete', 'id': u['id']});
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('المستخدمين')),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          if (busy) const LinearProgressIndicator(),
+          TextField(
+            controller: name,
+            autocorrect: false,
+            decoration: const InputDecoration(
+                labelText: 'يوزر المستخدم الجديد (إنجليزي)', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: password,
+            autocorrect: false,
+            decoration: const InputDecoration(
+                labelText: 'الباسورد (8 حروف على الأقل)', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            onPressed: busy ? null : add,
+            child: const Text('إضافة مستخدم'),
+          ),
+          const SizedBox(height: 24),
+          Text('كل الحسابات (${users.length})',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          for (final u in users)
+            ListTile(
+              title: Text(u['name']),
+              subtitle: Text(
+                  '${u['role'] == 'admin' ? 'مدير' : 'موظف'} · ${when(u['created']).substring(0, 10)}'),
+              trailing: u['role'] == 'admin'
+                  ? const Text('محمي')
+                  : TextButton(
+                      onPressed: busy ? null : () => remove(u),
+                      child: const Text('حذف', style: TextStyle(color: Colors.red))),
+            ),
+        ]),
+      );
 }
 
 // صفحة 1: أسماء العطور
