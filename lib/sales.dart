@@ -10,7 +10,7 @@ Future<List<Map<String, dynamic>>> salesRows(DateTimeRange r) async {
   while (true) {
     final page = await supa
         .from('sales')
-        .select('id, bill, product_id, name, qty, amount, pay, created_at')
+        .select('id, bill, product_id, name, qty, amount, grams, pay, seller, created_at')
         .gte('created_at', r.start.toUtc().toIso8601String())
         .lte('created_at', r.end.toUtc().toIso8601String())
         .order('id', ascending: false)
@@ -173,11 +173,50 @@ class _SalesPageState extends State<SalesPage> {
   }
 }
 
-// تفاصيل الفاتورة: الأصناف، وتحتها تعديل وحذف
-class BillPage extends StatelessWidget {
+// الباسورد اللي بيفتح نسبة الزيت في الفاتورة
+const billPassword = 'سارود';
+
+// تفاصيل الفاتورة: البائع، ونسبة الزيت المقفولة، والأصناف، وتحتها تعديل وحذف
+class BillPage extends StatefulWidget {
   final int bill;
   final List<Map<String, dynamic>> lines;
   const BillPage(this.bill, this.lines, {super.key});
+  @override
+  State<BillPage> createState() => _BillPageState();
+}
+
+class _BillPageState extends State<BillPage> {
+  bool unlocked = false;
+
+  Future<void> unlock() async {
+    final typed = await showDialog<String>(
+      context: context,
+      builder: (d) {
+        final c = TextEditingController();
+        return AlertDialog(
+          title: Text('اكتب الباسورد', style: cairo(17, FontWeight.w800)),
+          content: TextField(
+            controller: c,
+            obscureText: true,
+            autofocus: true,
+            textAlign: TextAlign.center,
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+            FilledButton(
+                onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('فتح')),
+          ],
+        );
+      },
+    );
+    if (typed == null || !mounted) return;
+    if (typed == billPassword) {
+      setState(() => unlocked = true);
+    } else {
+      toast(context, 'الباسورد غلط');
+    }
+  }
 
   Future<void> remove(BuildContext context) async {
     final yes = await showDialog<bool>(
@@ -191,28 +230,75 @@ class BillPage extends StatelessWidget {
       ),
     );
     if (yes != true || !context.mounted) return;
-    final ok = await send(context, () => supa.rpc('cancel_bill', params: {'p_bill': bill}));
+    final ok = await send(context, () => supa.rpc('cancel_bill', params: {'p_bill': widget.bill}));
     if (ok && context.mounted) Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
+    final lines = widget.lines;
     final total = lines.fold<num>(0, (a, r) => a + (r['amount'] as num));
     final pay = lines.first['pay'] as String;
+    final seller = '${lines.first['seller'] ?? '-'}'.split('@').first;
+    final items = lines.where((r) => r['product_id'] != null).toList();
     return Scaffold(
-      appBar: pageBar(context, 'فاتورة'),
+      appBar: pageBar(context, 'فاتورة #${widget.bill}'),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
               color: purple.withAlpha(18), borderRadius: BorderRadius.circular(20)),
           child: Column(children: [
-            Text('#$bill', textDirection: TextDirection.ltr, style: cairo(18, FontWeight.w900)),
+            Text('#${widget.bill}', textDirection: TextDirection.ltr, style: cairo(18, FontWeight.w900)),
+            const SizedBox(height: 2),
             Text(when(lines.first['created_at']), style: cairo(13, FontWeight.w600)),
             const SizedBox(height: 4),
             Text(money(total), style: cairo(30, FontWeight.w900, purple)),
-            Text(pay, style: cairo(14, FontWeight.w700)),
+            Text('$pay  ·  البائع: $seller', style: cairo(14, FontWeight.w700)),
           ]),
+        ),
+        const SizedBox(height: 14),
+        Card(
+          elevation: 0,
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: Color(0xFFECE6F3))),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+            child: Column(children: [
+              Row(children: [
+                Expanded(child: Text('نسبة الزيت', style: cairo(15, FontWeight.w800))),
+                IconButton(
+                  tooltip: unlocked ? 'قفل' : 'فتح',
+                  icon: Icon(unlocked ? Icons.lock_open : Icons.lock_outline, color: purple),
+                  onPressed: unlocked
+                      ? () => setState(() => unlocked = false)
+                      : unlock,
+                ),
+              ]),
+              if (!unlocked)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text('مقفولة، اضغط القفل واكتب الباسورد',
+                      style: cairo(12, FontWeight.w600, Colors.black45)),
+                )
+              else if (items.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text('مفيش أصناف عطور في الفاتورة', style: cairo(12)),
+                )
+              else
+                for (final r in items)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${r['name']}', style: cairo(14, FontWeight.w700)),
+                    trailing: Text('${trim((r['grams'] ?? 0) as num)} جم',
+                        style: cairo(14, FontWeight.w800, purple)),
+                  ),
+            ]),
+          ),
         ),
         const SizedBox(height: 14),
         for (final r in lines)
@@ -240,7 +326,7 @@ class BillPage extends StatelessWidget {
                     isScrollControlled: true,
                     showDragHandle: true,
                     backgroundColor: Colors.white,
-                    builder: (_) => EditBillSheet(bill, lines),
+                    builder: (_) => EditBillSheet(widget.bill, lines),
                   );
                   if (saved == true && context.mounted) Navigator.pop(context);
                 },
