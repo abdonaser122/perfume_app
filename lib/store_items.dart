@@ -1,6 +1,7 @@
 // أقسام المتجر الجديدة: تونة وجيفت (كل قسم في جدوله)
 import 'package:flutter/material.dart';
 
+import 'cart.dart';
 import 'inventory.dart';
 import 'main.dart';
 
@@ -69,8 +70,10 @@ class _ItemSheetState extends State<ItemSheet> {
       // لو الاسم اتغير نمسح القديم الأول
       if (original != null && original != n) {
         await supa.from(widget.table).delete().eq('name', original!);
+        await supa.from('products').delete().eq('name', original!);
       }
       await supa.from(widget.table).upsert({'name': n, 'price': p, 'size': size, 'qty': q});
+      await syncItemProduct(n, p, q);
     });
     if (ok && mounted) {
       Navigator.pop(context);
@@ -154,27 +157,79 @@ class _ItemSheetState extends State<ItemSheet> {
       );
 }
 
-// كارت الصنف في المتجر: أيقونة، والاسم والحجم والكمية والسعر
+// المخزون بيتحفظ في جدول المنتجات (زي باقي المنتجات) عشان البيع يخصم منه
+Future<void> syncItemProduct(String name, num price, num qty) async {
+  final ex = await supa.from('products').select('id').eq('name', name).maybeSingle();
+  if (ex == null) {
+    await supa.from('products').insert({'name': name, 'price': price, 'stock': qty});
+  } else {
+    await supa.from('products').update({'price': price, 'stock': qty}).eq('id', ex['id']);
+  }
+}
+
+// المخزون الحالي للصنف (من جدول المنتجات)
+num itemStock(String name) {
+  for (final p in products) {
+    if (p['name'] == name && p['size'] == null) return (p['stock'] ?? 0) as num;
+  }
+  return 0;
+}
+
+// إضافة الصنف للسلة: بيسأل عن العدد ويتأكد إن المخزون يكفي
+Future<void> addItemToCart(BuildContext context, Map<String, dynamic> r) async {
+  final name = '${r['name']}';
+  final stock = itemStock(name);
+  if (stock <= 0) return toast(context, 'الصنف ده خلص من المخزن');
+  final inCart = cart.value
+      .where((l) => l.size == 0 && l.base == name)
+      .fold<int>(0, (a, l) => a + l.qty);
+  final ans = await ask(context, name, ['العدد'], numbers: true);
+  if (ans == null || !context.mounted) return;
+  final q = int.tryParse(ans[0].trim());
+  if (q == null || q <= 0) return toast(context, 'اكتب العدد صح');
+  if (q + inCart > stock) return toast(context, 'المتاح ${trim(stock - inCart)} بس');
+  await addToCart([CartLine(name, 0, q, r['price'] as num, 0)]);
+  if (context.mounted) toast(context, 'اتضاف للسلة');
+}
+
+// كارت الصنف في المتجر: الضغط بيضيف للسلة، والقلم بيفتح التعديل
 Widget storeCard(BuildContext context, String table, Map<String, dynamic> r) {
   final color = table == 'tuna_items' ? const Color(0xFF1B6E8A) : const Color(0xFFB7417A);
+  final name = '${r['name']}';
   return Material(
     color: Colors.white,
     shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18), side: const BorderSide(color: hairline)),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
-      onTap: () => addStoreItem(context, table, r),
+      onTap: () => addItemToCart(context, r),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(
-          child: Container(
-            color: color.withAlpha(18),
-            child: Center(
-              child: Icon(
-                  table == 'tuna_items' ? Icons.set_meal_outlined : Icons.card_giftcard,
-                  size: 64,
-                  color: color),
+          child: Stack(fit: StackFit.expand, children: [
+            Container(
+              color: color.withAlpha(18),
+              child: Center(
+                child: Icon(
+                    table == 'tuna_items' ? Icons.set_meal_outlined : Icons.card_giftcard,
+                    size: 64,
+                    color: color),
+              ),
             ),
-          ),
+            PositionedDirectional(
+              top: 6,
+              end: 6,
+              child: Material(
+                color: Colors.white,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: 'تعديل',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.edit_outlined, size: 18, color: color),
+                  onPressed: () => addStoreItem(context, table, r),
+                ),
+              ),
+            ),
+          ]),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
@@ -184,7 +239,7 @@ Widget storeCard(BuildContext context, String table, Map<String, dynamic> r) {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
-            Text('${trim((r['size'] ?? 0) as num)} مل · ${trim(r['qty'] as num)} متاح',
+            Text('${trim((r['size'] ?? 0) as num)} مل · ${trim(itemStock(name))} متاح',
                 style: const TextStyle(fontSize: 12, color: Colors.black54)),
             const SizedBox(height: 2),
             Text(money(r['price'] as num),
