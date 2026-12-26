@@ -26,7 +26,7 @@ const hairline = Color(0xFFEAE4F4);
 const ink = Color(0xFF1E1630);
 const muted = Color(0xFF6F6882);
 const pays = ['كاش', 'فيزا', 'فودافون كاش'];
-const sizes = [50, 100, 200];
+const sizes = [30, 50, 100];
 const payIcons = {
   'كاش': (Icons.payments, Color(0xFF9D71E8)),
   'فيزا': (Icons.credit_card, Color(0xFF1A4FA0)),
@@ -1738,150 +1738,151 @@ class SalePage extends StatefulWidget {
 }
 
 class _SalePageState extends State<SalePage> {
-  int size = 50;
+  // كل حجم ليه عدده (بيبدأ من صفر) وسعره ونسبة زيته، للفاتورة دي بس
+  final count = <int, int>{for (final s in sizes) s: 0};
+  late final price = {
+    for (final s in sizes)
+      s: TextEditingController(
+          text: productOf(widget.base, s) == null
+              ? ''
+              : trim(productOf(widget.base, s)!['price'] as num))
+  };
+  late final oil = {
+    for (final s in sizes)
+      // نفس معادلة الخصم اللي في دالة sell على السيرفر
+      s: TextEditingController(
+          text: trim((productOf(widget.base, s)?['g'] ?? s * 2 / 5) as num))
+  };
   String pay = pays.first;
   bool busy = false;
-  Map? gift; // الهدية المختارة، بتتسجل مع العملية
 
-  Future<void> setPrice() async {
-    final r = await ask(context, 'سعر $size مل', ['السعر'], numbers: true);
-    if (r == null || !mounted) return;
-    final price = num.tryParse(r[0]);
-    if (price == null || price <= 0) return toast(context, 'السعر غير صحيح');
-    final p = productOf(widget.base, size);
-    await send(
-        context,
-        () => p == null
-            ? supa.from('products').insert({
-                'name': '${widget.base} $size مل',
-                'base': widget.base,
-                'size': size,
-                'price': price,
-              })
-            : supa.from('products').update({'price': price}).eq('id', p['id']));
+  @override
+  void dispose() {
+    for (final c in [...price.values, ...oil.values]) {
+      c.dispose();
+    }
+    super.dispose();
   }
 
-  // p ممكن تبقى فاضية لو العملية هدية بس
-  Future<void> sell(Map? p) async {
-    final g = gift;
-    if (p == null &&
-        !await confirm(context, 'تسجيل ${g!['name']} كهدية من غير بيع؟')) return;
-    if (!mounted) return;
+  // بيقبل الأرقام العربي كمان
+  num? number(TextEditingController c) {
+    var t = c.text.trim().replaceAll('٫', '.').replaceAll(',', '.');
+    for (var i = 0; i < 10; i++) {
+      t = t.replaceAll('٠١٢٣٤٥٦٧٨٩'[i], '$i');
+    }
+    return num.tryParse(t);
+  }
+
+  int get bottles => count.values.fold(0, (a, v) => a + v);
+
+  num get total =>
+      sizes.fold<num>(0, (a, s) => a + count[s]! * (number(price[s]!) ?? 0));
+
+  Future<void> sell() async {
+    final chosen = [
+      for (final s in sizes)
+        if (count[s]! > 0) s
+    ];
+    for (final s in chosen) {
+      final v = number(price[s]!), g = number(oil[s]!);
+      if (v == null || v <= 0) return toast(context, 'اكتب سعر $s مل');
+      if (g == null || g <= 0) return toast(context, 'اكتب نسبة الزيت لحجم $s مل');
+    }
     setState(() => busy = true);
-    final ok = await send(
-        context,
-        () => supa.rpc('sell', params: {
-              'p_items': [
-                if (p != null) {'id': p['id'], 'qty': 1, 'price': p['price']},
-                if (g != null) {'id': g['id'], 'qty': 1, 'price': 0},
-              ],
-              'p_pay': pay,
-            }));
+    final ok = await send(context, () async {
+      final items = <Map<String, dynamic>>[];
+      for (final s in chosen) {
+        final name = '${widget.base} $s مل';
+        var id = productOf(widget.base, s)?['id'];
+        // أول مرة يتباع الحجم ده: نسجله. السعر المتسجل قبل كده ما بيتغيرش
+        id ??= (await supa.from('products').select('id').eq('name', name).maybeSingle())?['id'];
+        id ??= (await supa
+            .from('products')
+            .insert({
+              'name': name,
+              'base': widget.base,
+              'size': s,
+              'price': number(price[s]!),
+            })
+            .select('id')
+            .single())['id'];
+        items.add({
+          'id': id,
+          'qty': count[s],
+          'price': number(price[s]!),
+          'g': number(oil[s]!),
+        });
+      }
+      await supa.rpc('sell', params: {'p_items': items, 'p_pay': pay});
+    });
     if (!mounted) return;
     setState(() => busy = false);
     if (ok) {
       HapticFeedback.mediumImpact();
       SystemSound.play(SystemSoundType.click);
-      toast(context, p == null ? 'تم تسجيل الهدية' : 'تم البيع');
+      toast(context, 'تم البيع');
       Navigator.pop(context);
     }
   }
 
-  // هدية: بتختار أي عطر من الكل، وبتتسجل بسعر 0
-  Future<void> giftSheet() async {
-    final items = [
-      for (final p in products)
-        if (p['size'] != null) p
-    ]..sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
-    final chosen = await showModalBottomSheet<Map>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: Colors.white,
-      builder: (sheet) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.sizeOf(sheet).height * .7,
-          child: Column(children: [
-            Text('اختار الهدية', style: cairo(18, FontWeight.w800)),
-            Expanded(
-              child: ListView(children: [
-                for (final p in items)
-                  ListTile(
-                    title: Text('${p['name']}'),
-                    subtitle: Text('المتاح ${p['stock']}'),
-                    onTap: () => Navigator.pop(sheet, p),
-                  ),
-              ]),
-            ),
-          ]),
+  Widget step(IconData icon, VoidCallback? onTap) => IconButton.filledTonal(
+      onPressed: busy ? null : onTap, icon: Icon(icon, color: purple));
+
+  Widget numberField(String label, String suffix, TextEditingController c) => Expanded(
+        child: TextField(
+          controller: c,
+          enabled: !busy,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (_) => setState(() {}),
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          decoration: InputDecoration(
+              labelText: label,
+              suffixText: suffix,
+              isDense: true,
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
         ),
-      ),
-    );
-    if (chosen != null && mounted) setState(() => gift = chosen);
-  }
+      );
 
-  // اسم عطر الهدية وجنبه خصم 100%
-  Widget giftRow(Map g) => Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
-        decoration:
-            BoxDecoration(color: lilac, borderRadius: BorderRadius.circular(16)),
-        child: Row(children: [
-          const Icon(Icons.card_giftcard, color: purple),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text('${g['name']}',
-                style: const TextStyle(fontWeight: FontWeight.w800)),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-                color: const Color(0xFF1B8A4B),
-                borderRadius: BorderRadius.circular(20)),
-            child: const Text('خصم 100%',
+  // الحجم على اليمين، وجنبه العدد، وتحته السعر ونسبة الزيت
+  Widget sizeRow(int s) {
+    final q = count[s]!;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: q > 0 ? lilac : Colors.white,
+          border: Border.all(color: q > 0 ? purple : hairline, width: q > 0 ? 1.5 : 1),
+          borderRadius: BorderRadius.circular(18)),
+      child: Column(children: [
+        Row(children: [
+          Text('$s ML',
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+          const Spacer(),
+          step(Icons.remove, q == 0 ? null : () => setState(() => count[s] = q - 1)),
+          SizedBox(
+            width: 44,
+            child: Text('$q',
+                textAlign: TextAlign.center,
                 style: TextStyle(
-                    color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    color: q > 0 ? purple : Colors.black45)),
           ),
-          IconButton(
-              tooltip: 'إلغاء الهدية',
-              onPressed: busy ? null : () => setState(() => gift = null),
-              icon: const Icon(Icons.close, size: 18)),
+          step(Icons.add, () => setState(() => count[s] = q + 1)),
         ]),
-      );
-
-  // الأحجام كتابات: الحجم والسعر، والمختار بيتلون
-  Widget sizeTabs(String n) => Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(color: lilac, borderRadius: BorderRadius.circular(16)),
-        child: Row(children: [
-          for (final s in sizes)
-            Expanded(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => setState(() => size = s),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  decoration: BoxDecoration(
-                      color: size == s ? purple : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12)),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text('$s ML',
-                        textDirection: TextDirection.ltr,
-                        style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: size == s ? Colors.white : Colors.black87)),
-                    Text(
-                        productOf(n, s) == null ? '—' : money(productOf(n, s)!['price']),
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: size == s ? Colors.white70 : Colors.black54)),
-                  ]),
-                ),
-              ),
-            ),
+        const SizedBox(height: 10),
+        Row(children: [
+          numberField('سعر العبوة', 'ج.م', price[s]!),
+          const SizedBox(width: 10),
+          numberField('نسبة الزيت', 'ML', oil[s]!),
         ]),
-      );
+      ]),
+    );
+  }
 
   Widget title(String t) => Padding(
         padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),
@@ -1893,12 +1894,7 @@ class _SalePageState extends State<SalePage> {
         valueListenable: store,
         builder: (context, _, __) {
           final n = widget.base;
-          final p = productOf(n, size);
-          // نفس معادلة الخصم اللي في دالة sell على السيرفر
-          final num oil = p?['g'] ?? size * 2 / 5;
-          final oilText = oil == oil.roundToDouble() ? oil.toInt() : oil;
           final fav = favOf(n);
-          final price = p == null ? '—' : money(p['price']);
           return Scaffold(
             appBar: pageBar(context, 'البيع', actions: [
               IconButton(
@@ -1923,47 +1919,8 @@ class _SalePageState extends State<SalePage> {
               Text(n,
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-              Text(price,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: purple)),
-              TextButton.icon(
-                  onPressed: setPrice,
-                  icon: const Icon(Icons.edit_outlined, size: 16),
-                  label: Text(p == null ? 'حدد السعر' : 'تعديل السعر')),
-              title('حجم العبوة'),
-              sizeTabs(n),
-              title('نسبة الزيت'),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                    color: Colors.white,
-                    border: Border.all(color: hairline),
-                    borderRadius: BorderRadius.circular(16)),
-                child: Row(children: [
-                  const Icon(Icons.lock_outline, color: Colors.black45),
-                  const Spacer(),
-                  Text('$oilText ML',
-                      textDirection: TextDirection.ltr,
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                ]),
-              ),
-              title('هدية'),
-              if (gift != null) giftRow(gift!),
-              InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: busy ? null : giftSheet,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  decoration: BoxDecoration(
-                      border: Border.all(color: purple, width: 1.5),
-                      borderRadius: BorderRadius.circular(16)),
-                  child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon(Icons.add_circle_outline, color: purple),
-                    SizedBox(width: 8),
-                    Text('GIFT', style: TextStyle(fontWeight: FontWeight.w900, color: purple)),
-                  ]),
-                ),
-              ),
+              title('حجم العبوة والعدد'),
+              for (final s in sizes) sizeRow(s),
               title('طريقة الدفع'),
               Row(children: [
                 for (final m in pays)
@@ -1975,12 +1932,14 @@ class _SalePageState extends State<SalePage> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(58)),
-                  onPressed: busy || (p == null && gift == null) ? null : () => sell(p),
+                  onPressed: busy || bottles == 0 ? null : sell,
                   icon: const Icon(Icons.check_circle_outline),
                   label: Text(
                       busy
                           ? 'استنى...'
-                          : 'إتمام العملية · ${p == null && gift != null ? money(0) : price}',
+                          : bottles == 0
+                              ? 'اختار العدد'
+                              : 'إتمام العملية · ${money(total)}',
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 ),
               ),

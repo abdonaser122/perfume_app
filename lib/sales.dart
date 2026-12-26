@@ -395,7 +395,14 @@ class _EditBillSheetState extends State<EditBillSheet> {
       final p = num.tryParse(price[i].text.trim());
       if (q == null || q <= 0) return setState(() => error = 'الكمية غير صحيحة');
       if (p == null || p < 0) return setState(() => error = 'السعر غير صحيح');
-      items.add({'id': products[i]['product_id'], 'qty': q, 'price': p});
+      // نسبة الزيت للعبوة الواحدة زي ما اتباعت
+      final num grams = (products[i]['grams'] ?? 0) as num;
+      items.add({
+        'id': products[i]['product_id'],
+        'qty': q,
+        'price': p,
+        if (grams > 0) 'g': grams / (products[i]['qty'] as num),
+      });
     }
     if (items.isEmpty) return setState(() => error = 'مفيش أصناف تتحفظ');
     setState(() {
