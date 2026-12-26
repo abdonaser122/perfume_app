@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 const purple = Color(0xFF6A2C9B);
 const lilac = Color(0xFFEEE3F8);
@@ -20,6 +23,43 @@ const supabaseUrl = 'https://zhgbuvvdhnfzuazwztrn.supabase.co';
 const supabaseKey = 'sb_publishable_7thJ3jdsgwfVMGRf3h9dlg_12hDEQ9k';
 
 SupabaseClient get supa => Supabase.instance.client;
+
+// رقم النسخة بيتحط وقت البناء على GitHub
+const buildNumber = int.fromEnvironment('BUILD');
+const releases = 'https://github.com/abdonaser122/perfume_app/releases';
+
+Future<void> checkUpdate(BuildContext context) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  try {
+    final request = await client.getUrl(Uri.parse(
+        'https://api.github.com/repos/abdonaser122/perfume_app/releases/latest'));
+    final response = await request.close();
+    final body = await response.transform(utf8.decoder).join();
+    if (!context.mounted) return;
+    if (response.statusCode != 200) return toast(context, 'مفيش تحديثات متاحة دلوقتي');
+    final latest = int.tryParse('${jsonDecode(body)['tag_name']}'.substring(1)) ?? 0;
+    if (latest <= buildNumber) return toast(context, 'عندك آخر نسخة');
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('فيه تحديث جديد'),
+        content: const Text('هينزل ملف التطبيق، افتحه ودوس تثبيت.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('بعدين')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('تحميل')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    final opened = await launchUrl(Uri.parse('$releases/latest/download/app-release.apk'),
+        mode: LaunchMode.externalApplication);
+    if (!opened && context.mounted) toast(context, 'مقدرتش أفتح لينك التحميل');
+  } catch (_) {
+    if (context.mounted) toast(context, 'مشكلة في الاتصال');
+  } finally {
+    client.close();
+  }
+}
 
 // كل بيانات التطبيق، والصفحات بتتحدث لما تتغير
 final store = ValueNotifier<Map<String, dynamic>?>(null);
@@ -244,6 +284,10 @@ class _ShellState extends State<Shell> {
       appBar: AppBar(
         title: Text(offline ? '${titles[tab]} (مفيش اتصال)' : titles[tab]),
         actions: [
+          IconButton(
+              tooltip: 'تحديث التطبيق',
+              onPressed: () => checkUpdate(context),
+              icon: const Icon(Icons.system_update)),
           IconButton(onPressed: refresh, icon: const Icon(Icons.refresh)),
           IconButton(
             onPressed: () {
