@@ -5,10 +5,13 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'inventory.dart';
 
 const purple = Color(0xFF6A2C9B);
 const lilac = Color(0xFFEEE3F8);
@@ -178,11 +181,23 @@ class _UpdateDialogState extends State<UpdateDialog> {
 // كل بيانات التطبيق، والصفحات بتتحدث لما تتغير
 final store = ValueNotifier<Map<String, dynamic>?>(null);
 
+// جداول الجرد الجديدة: لو ما اتقرتش، باقي التطبيق يفضل شغال
+Future<List> rows(String table) async {
+  try {
+    return await supa.from(table).select().order('name', ascending: true);
+  } catch (_) {
+    return store.value?[table] ?? [];
+  }
+}
+
 Future<void> reload() async {
   // التصنيف والمفضلة محفوظين مع اسم العطر
   final results = await Future.wait<dynamic>(
       [supa.rpc('app_data'), supa.from('names').select('name, cat, fav')]);
+  final inv = await Future.wait([rows('inv_tabs'), rows('inv_items')]);
   store.value = {
+    'inv_tabs': inv[0],
+    'inv_items': inv[1],
     ...Map<String, dynamic>.from(results[0] as Map),
     'info': {for (final n in results[1] as List) n['name'] as String: n},
   };
@@ -302,6 +317,7 @@ class App extends StatelessWidget {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: ThemeData(
           colorSchemeSeed: purple,
+          textTheme: GoogleFonts.cairoTextTheme(),
           scaffoldBackgroundColor: Colors.white,
           appBarTheme: const AppBarTheme(
               backgroundColor: Colors.white,
@@ -497,6 +513,36 @@ class _ShellState extends State<Shell> {
     super.dispose();
   }
 
+  // زرار سريع شكله واسمه بيتغيروا حسب الصفحة
+  Widget quickButton(BuildContext context) {
+    final (icon, label, action) = switch (tab) {
+      0 => (Icons.shopping_bag_outlined, 'بيع', () => quickSale(context)),
+      1 => (
+          Icons.water_drop_outlined,
+          'زيوت',
+          () => Navigator.push(
+              context, MaterialPageRoute(builder: (_) => const OilsPage()))
+        ),
+      _ => (Icons.add, 'مصروف', () => addExpense(context)),
+    };
+    return SizedBox(
+      width: 80,
+      height: 80,
+      child: FloatingActionButton(
+        backgroundColor: const Color(0xFF6C68F0),
+        foregroundColor: Colors.white,
+        shape: const CircleBorder(),
+        onPressed: () {
+          if (store.value != null) action();
+        },
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 30),
+          Text(label, style: cairo(14, FontWeight.w700, Colors.white)),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     const titles = ['المتجر', 'الجرد', 'المصاريف'];
@@ -515,6 +561,9 @@ class _ShellState extends State<Shell> {
           return const [NamesPage(), StockPage(), MoneyPage()][tab];
         },
       ),
+      // end في العربي يعني تحت على الشمال
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      floatingActionButton: quickButton(context),
       bottomNavigationBar: CurvedBar(index: tab, onTap: (i) => setState(() => tab = i)),
     );
   }
@@ -1334,6 +1383,7 @@ class _NamesPageState extends State<NamesPage> {
               icon: const Icon(Icons.add, color: purple),
               label: const Text('إضافة عطر', style: TextStyle(color: purple))),
         ),
+        const SliverToBoxAdapter(child: SizedBox(height: 100)),
       ]),
     );
   }
@@ -1444,6 +1494,61 @@ class _EditDialogState extends State<EditDialog> {
           FilledButton(onPressed: busy ? null : save, child: const Text('حفظ')),
         ],
       );
+}
+
+// زرار البيع السريع: اختار العطر وتدخل على صفحة البيع
+Future<void> quickSale(BuildContext context) async {
+  final name = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: Colors.white,
+    builder: (_) => const PerfumePicker(),
+  );
+  if (name == null || !context.mounted) return;
+  await Navigator.push(context, MaterialPageRoute(builder: (_) => SalePage(name)));
+}
+
+class PerfumePicker extends StatefulWidget {
+  const PerfumePicker({super.key});
+  @override
+  State<PerfumePicker> createState() => _PerfumePickerState();
+}
+
+class _PerfumePickerState extends State<PerfumePicker> {
+  String query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final list =
+        perfumes.where((n) => n.toLowerCase().contains(query.toLowerCase())).toList();
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * .6,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: TextField(
+              onChanged: (v) => setState(() => query = v),
+              decoration: const InputDecoration(
+                  hintText: 'ابحث عن العطر اللي هتبيعه', prefixIcon: Icon(Icons.search)),
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              itemCount: list.length,
+              itemBuilder: (_, i) => ListTile(
+                leading: SizedBox(width: 44, height: 44, child: perfumePhoto(list[i])),
+                title: Text(list[i]),
+                onTap: () => Navigator.pop(context, list[i]),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
 }
 
 // صفحة 2: البيع
@@ -1644,6 +1749,115 @@ Widget moveTile(Map e) {
   );
 }
 
+Future<void> addExpense(BuildContext context) async {
+  final saved = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: Colors.white,
+    builder: (_) => const ExpenseSheet(),
+  );
+  if (saved == true && context.mounted) toast(context, 'تم تسجيل المصروف');
+}
+
+class ExpenseSheet extends StatefulWidget {
+  const ExpenseSheet({super.key});
+  @override
+  State<ExpenseSheet> createState() => _ExpenseSheetState();
+}
+
+class _ExpenseSheetState extends State<ExpenseSheet> {
+  final amount = TextEditingController();
+  final item = TextEditingController();
+  // اسم المستخدم الحالي، وممكن يتغير لو حد تاني هو اللي خد الفلوس
+  late final by = TextEditingController(
+      text: '${supa.auth.currentUser?.userMetadata?['name'] ?? userName(supa.auth.currentUser?.email ?? '')}');
+  String pay = pays.first;
+  bool busy = false;
+  String error = '';
+
+  Future<void> save() async {
+    final v = num.tryParse(amount.text.trim());
+    final name = item.text.trim();
+    final who = by.text.trim();
+    if (v == null || v <= 0) return setState(() => error = 'اكتب القيمة صح');
+    if (name.isEmpty) return setState(() => error = 'اكتب البند');
+    if (who.isEmpty) return setState(() => error = 'اكتب مين اللي خصم الفلوس');
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      await supa.rpc('add_expense',
+          params: {'p_name': name, 'p_amount': v, 'p_by': who, 'p_pay': pay});
+      try {
+        await reload();
+      } catch (_) {}
+      if (mounted) Navigator.pop(context, true);
+      return;
+    } on PostgrestException catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'مشكلة في الاتصال، راجع قبل ما تعيد';
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  InputDecoration field(String label, IconData icon) => InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, color: purple),
+        filled: true,
+        fillColor: const Color(0xFFF6F3FA),
+        border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+      );
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('مصروف', textAlign: TextAlign.center, style: cairo(22, FontWeight.w800)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: amount,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textAlign: TextAlign.center,
+                style: cairo(28, FontWeight.w900, minus),
+                decoration: field('القيمة', Icons.payments_outlined),
+              ),
+              const SizedBox(height: 10),
+              Row(children: [
+                for (final m in pays)
+                  box(m, pay == m, () => setState(() => pay = m), pay: m),
+              ]),
+              const SizedBox(height: 10),
+              TextField(controller: item, decoration: field('البند', Icons.receipt_long)),
+              const SizedBox(height: 10),
+              TextField(
+                  controller: by,
+                  decoration: field('مين اللي خصم الفلوس', Icons.person_outline)),
+              if (error.isNotEmpty)
+                Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(error,
+                        textAlign: TextAlign.center,
+                        style: cairo(13, FontWeight.w700, minus))),
+              const SizedBox(height: 16),
+              FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+                onPressed: busy ? null : save,
+                child: Text(busy ? 'استنى...' : 'حفظ', style: cairo(17, FontWeight.w800)),
+              ),
+            ]),
+          ),
+        ),
+      );
+}
+
 class MoneyPage extends StatefulWidget {
   const MoneyPage({super.key});
   @override
@@ -1653,32 +1867,6 @@ class MoneyPage extends StatefulWidget {
 class _MoneyPageState extends State<MoneyPage> {
   DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
   DateTimeRange? range; // فلتر من يوم لحد يوم
-
-  Future<void> withdraw() async {
-    final r = await ask(context, 'مصروف جديد', ['البند', 'المبلغ']);
-    if (r == null || !mounted) return;
-    final v = num.tryParse(r[1]);
-    if (r[0].isEmpty || v == null || v <= 0) return toast(context, 'اكمل البيانات');
-    final pay = await showDialog<String>(
-      context: context,
-      builder: (c) => SimpleDialog(title: const Text('الدفع من'), children: [
-        for (final m in pays)
-          SimpleDialogOption(
-              onPressed: () => Navigator.pop(c, m),
-              child: Row(children: [payIcon(m), const SizedBox(width: 12), Text(m)])),
-      ]),
-    );
-    if (pay == null || !mounted) return;
-    final ok = await send(
-        context,
-        () => supa.rpc('add_expense', params: {
-              'p_name': r[0],
-              'p_amount': v,
-              'p_by': supa.auth.currentUser?.email ?? '-',
-              'p_pay': pay,
-            }));
-    if (ok && mounted) toast(context, 'تم تسجيل المصروف');
-  }
 
   Future<void> pickRange() async {
     final r = await showDateRangePicker(
@@ -1754,7 +1942,7 @@ class _MoneyPageState extends State<MoneyPage> {
             child: FilledButton.icon(
                 style: FilledButton.styleFrom(
                     backgroundColor: Colors.white, foregroundColor: const Color(0xFF4A2FD0)),
-                onPressed: withdraw,
+                onPressed: () => addExpense(context),
                 icon: const Icon(Icons.add),
                 label: const Text('مصروف')),
           ),
@@ -1816,7 +2004,7 @@ class _MoneyPageState extends State<MoneyPage> {
       days.putIfAbsent('${e['date']}'.substring(0, 10), () => []).add(e);
     }
     final num safe = sum((store.value?['ledger'] ?? []) as List);
-    return ListView(padding: const EdgeInsets.all(16), children: [
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 110), children: [
       summary(sales, spent),
       title(r == null ? 'حركة النهارده' : 'حركة الفترة'),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1888,25 +2076,6 @@ class PayPage extends StatelessWidget {
           },
         ),
       );
-}
-
-// صفحة 4: الجرد
-class StockPage extends StatelessWidget {
-  const StockPage({super.key});
-
-  @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
-        for (final n in perfumes)
-          Card(
-            color: lilac,
-            child: ListTile(
-              title: Text(n, style: const TextStyle(fontSize: 18)),
-              subtitle: Text('الوزن: ${oilOf(n)} جم'),
-              onTap: () => Navigator.push(
-                  context, MaterialPageRoute(builder: (_) => MonthPage(n))),
-            ),
-          ),
-      ]);
 }
 
 // مبيعات الصنف من أول الشهر
