@@ -178,8 +178,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
 final store = ValueNotifier<Map<String, dynamic>?>(null);
 
 Future<void> reload() async {
-  final r = await supa.rpc('app_data');
-  store.value = Map<String, dynamic>.from(r as Map);
+  // التصنيف والمفضلة محفوظين مع اسم العطر
+  final results = await Future.wait<dynamic>(
+      [supa.rpc('app_data'), supa.from('names').select('name, cat, fav')]);
+  store.value = {
+    ...Map<String, dynamic>.from(results[0] as Map),
+    'info': {for (final n in results[1] as List) n['name'] as String: n},
+  };
 }
 
 List get products => store.value?['products'] ?? [];
@@ -1091,8 +1096,16 @@ class NamesPage extends StatefulWidget {
   State<NamesPage> createState() => _NamesPageState();
 }
 
+const wine = Color(0xFF6E1423);
+const cream = Color(0xFFFBF6F2);
+const categories = ['حريمي', 'رجالي', 'للجنسين'];
+
+String catOf(String n) => (store.value?['info'] ?? {})[n]?['cat'] ?? 'للجنسين';
+bool favOf(String n) => (store.value?['info'] ?? {})[n]?['fav'] == true;
+
 class _NamesPageState extends State<NamesPage> {
   String query = '';
+  String filter = 'الكل';
 
   Future<void> add() async {
     final r = await ask(context, 'إضافة عطر', ['اسم العطر']);
@@ -1106,44 +1119,64 @@ class _NamesPageState extends State<NamesPage> {
       for (final size in sizes)
         if (productOf(n, size) != null) productOf(n, size)!['price'] as num
     ];
+    final fav = favOf(n);
     // صورة مؤقتة لحد ما تختار صورة للعطر
     const bottle = ColoredBox(
         color: Colors.white,
         child: Image(image: AssetImage('assets/perfume.jpg'), fit: BoxFit.contain));
+
+    Widget round(IconData icon, VoidCallback onTap) => Material(
+          color: Colors.white,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: Padding(
+                padding: const EdgeInsets.all(7), child: Icon(icon, size: 18, color: wine)),
+          ),
+        );
+
     return Material(
-      color: lilac,
-      borderRadius: BorderRadius.circular(16),
+      color: Colors.white,
+      elevation: 1.5,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () =>
             Navigator.push(context, MaterialPageRoute(builder: (_) => SalePage(n))),
-        child: Column(children: [
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
             child: Stack(fit: StackFit.expand, children: [
               image == null
                   ? bottle
                   : Image.network(image,
                       fit: BoxFit.cover, errorBuilder: (_, __, ___) => bottle),
-              Align(
-                alignment: AlignmentDirectional.topEnd,
-                child: IconButton.filledTonal(
-                  onPressed: () =>
-                      showDialog(context: context, builder: (_) => EditDialog(n)),
-                  icon: const Icon(Icons.edit, size: 18),
-                ),
+              PositionedDirectional(
+                top: 8,
+                end: 8,
+                child: round(
+                    fav ? Icons.favorite : Icons.favorite_border,
+                    () => send(context,
+                        () => supa.from('names').upsert({'name': n, 'fav': !fav}))),
+              ),
+              PositionedDirectional(
+                top: 8,
+                start: 8,
+                child: round(Icons.edit_outlined,
+                    () => showDialog(context: context, builder: (_) => EditDialog(n))),
               ),
             ]),
           ),
           Padding(
-            padding: const EdgeInsets.all(6),
-            child: Column(children: [
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(n,
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              Text(prices.isEmpty ? 'حدد السعر' : 'من ${money(prices.first)}',
-                  style: const TextStyle(color: purple)),
+                  style: const TextStyle(fontSize: 15)),
+              Text(prices.isEmpty ? 'حدد السعر' : money(prices.first),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ]),
           ),
         ]),
@@ -1151,29 +1184,79 @@ class _NamesPageState extends State<NamesPage> {
     );
   }
 
+  Widget chip(String label) => Padding(
+        padding: const EdgeInsetsDirectional.only(end: 8),
+        child: ChoiceChip(
+          label: Text(label),
+          selected: filter == label,
+          showCheckmark: false,
+          selectedColor: wine,
+          backgroundColor: Colors.white,
+          shape: const StadiumBorder(),
+          side: BorderSide.none,
+          labelStyle: TextStyle(color: filter == label ? Colors.white : Colors.black87),
+          onSelected: (_) => setState(() => filter = label),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final shown =
-        perfumes.where((n) => n.toLowerCase().contains(query.toLowerCase())).toList();
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      TextField(
-        onChanged: (v) => setState(() => query = v),
-        decoration:
-            const InputDecoration(hintText: 'ابحث عن عطر', prefixIcon: Icon(Icons.search)),
-      ),
-      const SizedBox(height: 12),
-      GridView.count(
-        crossAxisCount: 2,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: .8,
-        children: [for (final n in shown) card(n)],
-      ),
-      TextButton.icon(
-          onPressed: add, icon: const Icon(Icons.add), label: const Text('إضافة عطر')),
-    ]);
+    final shown = perfumes
+        .where((n) =>
+            n.toLowerCase().contains(query.toLowerCase()) &&
+            (filter == 'الكل' || (filter == 'المفضلة' ? favOf(n) : catOf(n) == filter)))
+        .toList();
+    return ColoredBox(
+      color: cream,
+      child: CustomScrollView(slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          sliver: SliverList.list(children: [
+            TextField(
+              onChanged: (v) => setState(() => query = v),
+              decoration: InputDecoration(
+                hintText: 'ابحث عن عطر أو ماركة',
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: EdgeInsets.zero,
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (final c in ['الكل', ...categories, 'المفضلة']) chip(c)
+              ]),
+            ),
+          ]),
+        ),
+        if (shown.isEmpty)
+          const SliverToBoxAdapter(
+              child: Padding(
+                  padding: EdgeInsets.all(24), child: Center(child: Text('مفيش عطور')))),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverGrid.builder(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 14,
+                crossAxisSpacing: 14,
+                childAspectRatio: .72),
+            itemCount: shown.length,
+            itemBuilder: (_, i) => card(shown[i]),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: TextButton.icon(
+              onPressed: add,
+              icon: const Icon(Icons.add, color: wine),
+              label: const Text('إضافة عطر', style: TextStyle(color: wine))),
+        ),
+      ]),
+    );
   }
 }
 
@@ -1193,6 +1276,7 @@ class _EditDialogState extends State<EditDialog> {
   };
   Uint8List? picked;
   bool busy = false;
+  late String cat = catOf(widget.base);
 
   Future<void> pick() async {
     final file = await ImagePicker()
@@ -1219,6 +1303,7 @@ class _EditDialogState extends State<EditDialog> {
       if (newName != widget.base) {
         await supa.rpc('rename_perfume', params: {'p_old': widget.base, 'p_new': newName});
       }
+      await supa.from('names').upsert({'name': newName, 'cat': cat});
       for (final e in values.entries) {
         final p = old[e.key];
         if (p == null) {
@@ -1259,6 +1344,13 @@ class _EditDialogState extends State<EditDialog> {
                 decoration: InputDecoration(labelText: 'سعر $size ml'),
               ),
             const SizedBox(height: 12),
+            Wrap(spacing: 6, children: [
+              for (final c in categories)
+                ChoiceChip(
+                    label: Text(c),
+                    selected: cat == c,
+                    onSelected: (_) => setState(() => cat = c)),
+            ]),
             OutlinedButton.icon(
               onPressed: pick,
               icon: const Icon(Icons.image),
