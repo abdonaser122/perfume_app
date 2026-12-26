@@ -604,10 +604,16 @@ class _ShellState extends State<Shell> {
     super.initState();
     WidgetsBinding.instance
         .addPostFrameCallback((_) => checkUpdate(context, silent: true));
-    if (isAdmin) supa.rpc('auto_backup').then((_) {}, onError: (_) {});
-    // تحديث الجلسة عشان صلاحيات المستخدم تبقى آخر حاجة
-    supa.auth.refreshSession().then((_) => refresh(), onError: (_) => refresh());
-    timer = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
+    // البيانات بتتحمل على طول، والجلسة بتتحدث في الخلفية
+    refresh();
+    supa.auth.refreshSession().then((_) => refresh(), onError: (_) {});
+    // النسخة التلقائية بعد ما الشاشة تفتح، عشان ما تزحمش التحميل
+    if (isAdmin) {
+      Future.delayed(const Duration(seconds: 5),
+          () => supa.rpc('auto_backup').then((_) {}, onError: (_) {}));
+    }
+    // تحديث كل دقيقة بدل كل 15 ثانية، عشان ما يحملش كل الداتا كتير
+    timer = Timer.periodic(const Duration(seconds: 60), (_) => refresh());
   }
 
   @override
