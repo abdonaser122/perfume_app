@@ -2340,17 +2340,24 @@ class _MoneyPageState extends State<MoneyPage> {
   Widget build(BuildContext context) {
     final r = range;
     final today = dayKey(DateTime.now());
-    final period = moves(
-        dayKey(r?.start ?? month),
-        dayKey(r?.end ?? DateTime(month.year, month.month + 1, 0)));
+    final isToday = dayKey(day) == today;
+    // الفترة اللي الكارت بيحسبها: اليوم المختار، أو الفترة المفلترة
+    final period = r == null
+        ? moves(dayKey(day), dayKey(day))
+        : moves(dayKey(r.start), dayKey(r.end));
     final out = period.where(isExpense).toList();
     final num spent = -sum(out);
     final num sales = sum(period.where((e) => !isExpense(e)));
-    final shown = r == null ? moves(dayKey(day), dayKey(day)) : period;
-    final shownOut = shown.where(isExpense).toList();
-    final isToday = dayKey(day) == today;
+    final shown = period;
+    final shownOut = out;
+    // قايمة "يوم بيوم" بتفضل على الشهر كله
+    final monthOut = moves(
+            dayKey(r?.start ?? month),
+            dayKey(r?.end ?? DateTime(month.year, month.month + 1, 0)))
+        .where(isExpense)
+        .toList();
     final days = <String, List<Map>>{};
-    for (final e in out) {
+    for (final e in monthOut) {
       days.putIfAbsent('${e['date']}'.substring(0, 10), () => []).add(e);
     }
     final num safe = sum((store.value?['ledger'] ?? []) as List);
