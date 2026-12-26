@@ -2053,7 +2053,7 @@ class _MoneyPageState extends State<MoneyPage> {
   Widget summary(num sales, num spent) {
     final r = range;
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(28),
           gradient: const LinearGradient(colors: [Color(0xFF9D71E8), Color(0xFF6A2FC8)])),
@@ -2084,9 +2084,9 @@ class _MoneyPageState extends State<MoneyPage> {
         Text(money(spent),
             style: const TextStyle(
                 color: Colors.white, fontSize: 36, fontWeight: FontWeight.w900)),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
               color: Colors.white.withAlpha(28), borderRadius: BorderRadius.circular(18)),
           child: Row(children: [
@@ -2097,7 +2097,7 @@ class _MoneyPageState extends State<MoneyPage> {
             figure('الصافي', sales - spent, const Color(0xFF8CF0B4)),
           ]),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 6),
         Row(children: [
           Expanded(
             child: FilledButton.icon(
@@ -2127,8 +2127,8 @@ class _MoneyPageState extends State<MoneyPage> {
               MaterialPageRoute(builder: (_) => PayPage(m, range: range))),
           child: Column(children: [
             Container(
-              width: 82,
-              height: 82,
+              width: 72,
+              height: 72,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                   color: Colors.white,
@@ -2145,7 +2145,7 @@ class _MoneyPageState extends State<MoneyPage> {
       );
 
   Widget title(String t) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 20, 4, 10),
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
         child: Text(t, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
       );
 
@@ -2165,15 +2165,21 @@ class _MoneyPageState extends State<MoneyPage> {
       days.putIfAbsent('${e['date']}'.substring(0, 10), () => []).add(e);
     }
     final num safe = sum((store.value?['ledger'] ?? []) as List);
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 110), children: [
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 110), children: [
       summary(sales, spent),
-      title(r == null ? 'حركة النهارده' : 'حركة الفترة'),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        title(r == null ? 'حركة النهارده' : 'حركة الفترة'),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text('الخزنة: ${money(safe)}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ),
+        ),
+      ]),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         for (final m in pays) method(m, sum(shown.where((e) => e['pay'] == m))),
       ]),
-      const SizedBox(height: 14),
-      Text('الفلوس الموجودة في الخزنة: ${money(safe)}',
-          textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
       title('المصاريف يوم بيوم'),
       if (days.isEmpty) const Center(child: Text('مفيش مصاريف في الفترة دي')),
       for (final d in days.entries)
