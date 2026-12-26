@@ -2129,6 +2129,33 @@ class MoneyPage extends StatefulWidget {
 
 class _MoneyPageState extends State<MoneyPage> {
   DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
+  // اليوم اللي بيتعرض حركته لوحده (من غير فلتر)
+  DateTime day = DateTime.now();
+
+  // تغيير الشهر: لو الشهر الحالي يرجع لليوم النهارده، غير كده لأول يوم فيه
+  void moveMonth(int delta) => setState(() {
+        month = DateTime(month.year, month.month + delta);
+        final now = DateTime.now();
+        day = month.year == now.year && month.month == now.month
+            ? DateTime(now.year, now.month, now.day)
+            : month;
+      });
+
+  Future<void> pickDay() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: day,
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now(),
+      helpText: 'اختار يوم',
+    );
+    if (d == null || !mounted) return;
+    setState(() {
+      range = null;
+      day = DateTime(d.year, d.month, d.day);
+      month = DateTime(d.year, d.month);
+    });
+  }
   DateTimeRange? range; // فلتر من يوم لحد يوم
 
   Future<void> pickRange() async {
@@ -2164,21 +2191,29 @@ class _MoneyPageState extends State<MoneyPage> {
           IconButton(
               onPressed: r != null
                   ? null
-                  : () => setState(() => month = DateTime(month.year, month.month - 1)),
+                  : () => moveMonth(-1),
               icon: const Icon(Icons.arrow_back_ios, size: 18),
               color: Colors.white),
           Expanded(
-            child: Text(
-                r == null
-                    ? '${months[month.month - 1]} ${month.year}'
-                    : '${dayKey(r.start)}  ←  ${dayKey(r.end)}',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 17)),
+            child: InkWell(
+              onTap: r == null ? pickDay : null,
+              child: Column(children: [
+                Text(
+                    r == null
+                        ? '${months[month.month - 1]} ${month.year}'
+                        : '${dayKey(r.start)}  ←  ${dayKey(r.end)}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 17)),
+                if (r == null)
+                  Text('اضغط لاختيار يوم · ${dayKey(day)}',
+                      style: const TextStyle(color: Colors.white60, fontSize: 11)),
+              ]),
+            ),
           ),
           IconButton(
               onPressed: r != null
                   ? null
-                  : () => setState(() => month = DateTime(month.year, month.month + 1)),
+                  : () => moveMonth(1),
               icon: const Icon(Icons.arrow_forward_ios, size: 18),
               color: Colors.white),
         ]),
@@ -2226,7 +2261,8 @@ class _MoneyPageState extends State<MoneyPage> {
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
           onTap: () => Navigator.push(context,
-              MaterialPageRoute(builder: (_) => PayPage(m, range: range))),
+              MaterialPageRoute(
+                  builder: (_) => PayPage(m, range: range ?? DateTimeRange(start: day, end: day)))),
           child: Column(children: [
             Container(
               width: 72,
@@ -2277,7 +2313,9 @@ class _MoneyPageState extends State<MoneyPage> {
     final out = period.where(isExpense).toList();
     final num spent = -sum(out);
     final num sales = sum(period.where((e) => !isExpense(e)));
-    final shown = r == null ? moves(today, today) : period;
+    final shown = r == null ? moves(dayKey(day), dayKey(day)) : period;
+    final shownOut = shown.where(isExpense).toList();
+    final isToday = dayKey(day) == today;
     final days = <String, List<Map>>{};
     for (final e in out) {
       days.putIfAbsent('${e['date']}'.substring(0, 10), () => []).add(e);
@@ -2286,7 +2324,7 @@ class _MoneyPageState extends State<MoneyPage> {
     return ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 110), children: [
       summary(sales, spent),
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        title(r == null ? 'حركة النهارده' : 'حركة الفترة'),
+        title(r == null ? (isToday ? 'حركة النهارده' : 'حركة ${dayKey(day)}') : 'حركة الفترة'),
         Flexible(
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -2302,11 +2340,11 @@ class _MoneyPageState extends State<MoneyPage> {
       Row(children: [
         miniStat('عدد الحركات', '${shown.length}', Icons.swap_vert),
         const SizedBox(width: 8),
-        miniStat('عدد المصاريف', '${out.length}', Icons.receipt_long_outlined),
+        miniStat('عدد المصاريف', '${shownOut.length}', Icons.receipt_long_outlined),
         const SizedBox(width: 8),
         miniStat(
             'أكبر مصروف',
-            out.isEmpty ? '-' : money(-out.map((e) => e['amount'] as num).reduce((a, b) => a < b ? a : b)),
+            shownOut.isEmpty ? '-' : money(-shownOut.map((e) => e['amount'] as num).reduce((a, b) => a < b ? a : b)),
             Icons.trending_down),
       ]),
       title('المصاريف يوم بيوم'),
