@@ -1769,9 +1769,7 @@ class ExpenseSheet extends StatefulWidget {
 class _ExpenseSheetState extends State<ExpenseSheet> {
   final amount = TextEditingController();
   final item = TextEditingController();
-  // اسم المستخدم الحالي، وممكن يتغير لو حد تاني هو اللي خد الفلوس
-  late final by = TextEditingController(
-      text: '${supa.auth.currentUser?.userMetadata?['name'] ?? userName(supa.auth.currentUser?.email ?? '')}');
+  final voucher = TextEditingController();
   String pay = pays.first;
   bool busy = false;
   String error = '';
@@ -1779,17 +1777,19 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
   Future<void> save() async {
     final v = num.tryParse(amount.text.trim());
     final name = item.text.trim();
-    final who = by.text.trim();
     if (v == null || v <= 0) return setState(() => error = 'اكتب القيمة صح');
     if (name.isEmpty) return setState(() => error = 'اكتب البند');
-    if (who.isEmpty) return setState(() => error = 'اكتب مين اللي خصم الفلوس');
+    // لو السند فاضي بنحط اسمك، عشان الحركة تفضل متسجلة باسم حد
+    final sanad = voucher.text.trim().isEmpty
+        ? userName(supa.auth.currentUser?.email ?? '-')
+        : voucher.text.trim();
     setState(() {
       busy = true;
       error = '';
     });
     try {
       await supa.rpc('add_expense',
-          params: {'p_name': name, 'p_amount': v, 'p_by': who, 'p_pay': pay});
+          params: {'p_name': name, 'p_amount': v, 'p_by': sanad, 'p_pay': pay});
       try {
         await reload();
       } catch (_) {}
@@ -1803,54 +1803,137 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
     if (mounted) setState(() => busy = false);
   }
 
-  InputDecoration field(String label, IconData icon) => InputDecoration(
+  InputDecoration field(String label, IconData icon, {String? hint}) => InputDecoration(
         labelText: label,
+        hintText: hint,
+        labelStyle: cairo(14, FontWeight.w600, Colors.black54),
         prefixIcon: Icon(icon, color: purple),
         filled: true,
         fillColor: const Color(0xFFF6F3FA),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+            borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
       );
+
+  // زرار طريقة الدفع: أيقونة في دايرة، والمختار بيتملى بلون البنك
+  Widget payTile(String m) {
+    final selected = pay == m;
+    final tint = payIcons[m]!.$2;
+    return GestureDetector(
+      onTap: () => setState(() => pay = m),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+        decoration: BoxDecoration(
+            color: selected ? tint : const Color(0xFFF6F3FA),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: selected ? tint : Colors.transparent, width: 2)),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          CircleAvatar(
+            radius: 18,
+            backgroundColor: selected ? Colors.white : Colors.white,
+            child: payIcon(m, tint),
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            child: Text(m,
+                style: cairo(13, FontWeight.w700, selected ? Colors.white : Colors.black87)),
+          ),
+        ]),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
         child: SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('مصروف', textAlign: TextAlign.center, style: cairo(22, FontWeight.w800)),
-              const SizedBox(height: 16),
-              TextField(
-                controller: amount,
-                autofocus: true,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                textAlign: TextAlign.center,
-                style: cairo(28, FontWeight.w900, minus),
-                decoration: field('القيمة', Icons.payments_outlined),
+              Row(children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                      color: minus.withAlpha(28), shape: BoxShape.circle),
+                  child: const Icon(Icons.remove_circle_outline, color: minus),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('مصروف جديد', style: cairo(20, FontWeight.w900)),
+                    Text('هيتخصم من الخزنة', style: cairo(13, FontWeight.w500, Colors.black54)),
+                  ]),
+                ),
+              ]),
+              const SizedBox(height: 18),
+              // القيمة في كارت كبير عشان تبان أول حاجة
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                decoration: BoxDecoration(
+                    color: minus.withAlpha(16), borderRadius: BorderRadius.circular(24)),
+                child: Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: amount,
+                      autofocus: true,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      textAlign: TextAlign.center,
+                      style: cairo(38, FontWeight.w900, minus),
+                      decoration: InputDecoration(
+                        border: InputBorder.none,
+                        hintText: '0',
+                        hintStyle: cairo(38, FontWeight.w900, minus.withAlpha(90)),
+                      ),
+                    ),
+                  ),
+                  Text('ج.م', style: cairo(18, FontWeight.w800, minus)),
+                ]),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 18),
+              Text('الدفع من', style: cairo(14, FontWeight.w700, Colors.black54)),
+              const SizedBox(height: 8),
               Row(children: [
                 for (final m in pays)
-                  box(m, pay == m, () => setState(() => pay = m), pay: m),
+                  Expanded(child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: payTile(m),
+                  )),
               ]),
-              const SizedBox(height: 10),
-              TextField(controller: item, decoration: field('البند', Icons.receipt_long)),
-              const SizedBox(height: 10),
+              const SizedBox(height: 18),
               TextField(
-                  controller: by,
-                  decoration: field('مين اللي خصم الفلوس', Icons.person_outline)),
+                controller: item,
+                decoration: field('البند', Icons.receipt_long_outlined),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: voucher,
+                decoration: field('السند', Icons.confirmation_number_outlined,
+                    hint: 'رقم أو اسم السند (اختياري)'),
+              ),
               if (error.isNotEmpty)
-                Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(error,
-                        textAlign: TextAlign.center,
-                        style: cairo(13, FontWeight.w700, minus))),
-              const SizedBox(height: 16),
-              FilledButton(
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-                onPressed: busy ? null : save,
-                child: Text(busy ? 'استنى...' : 'حفظ', style: cairo(17, FontWeight.w800)),
+                Container(
+                  margin: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                      color: minus.withAlpha(20), borderRadius: BorderRadius.circular(12)),
+                  child: Text(error,
+                      textAlign: TextAlign.center,
+                      style: cairo(13, FontWeight.w700, minus)),
+                ),
+              const SizedBox(height: 20),
+              SizedBox(
+                height: 56,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: purple, shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18))),
+                  onPressed: busy ? null : save,
+                  icon: const Icon(Icons.check_rounded),
+                  label: Text(busy ? 'استنى...' : 'حفظ المصروف',
+                      style: cairo(17, FontWeight.w800)),
+                ),
               ),
             ]),
           ),
