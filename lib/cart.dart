@@ -229,6 +229,17 @@ class _CartPageState extends State<CartPage> {
     final ok = await send(context, () async {
       final items = <Map<String, dynamic>>[];
       for (final l in lines) {
+        // صنف من المتجر (تونة/جيفت): حجمه 0، ومنتجه باسمه
+        if (l.size == 0) {
+          var pid = (await supa.from('products').select('id').eq('name', l.base).maybeSingle())?['id'];
+          pid ??= (await supa
+              .from('products')
+              .insert({'name': l.base, 'price': l.price, 'stock': 0})
+              .select('id')
+              .single())['id'];
+          items.add({'id': pid, 'qty': l.qty, 'price': l.price, 'g': 0});
+          continue;
+        }
         final name = '${l.base} ${l.size} مل';
         var id = productOf(l.base, l.size)?['id'];
         // أول مرة يتباع الحجم ده: نسجله. السعر المتسجل قبل كده ما بيتغيرش
@@ -270,14 +281,20 @@ class _CartPageState extends State<CartPage> {
             border: Border.all(color: hairline),
             borderRadius: BorderRadius.circular(18)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(width: 72, height: 90, child: perfumePhoto(l.base)),
+          SizedBox(
+              width: 72,
+              height: 90,
+              child: l.size == 0
+                  ? Icon(Icons.inventory_2_outlined, size: 40, color: purple)
+                  : perfumePhoto(l.base)),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(l.base, style: cairo(16, FontWeight.w800)),
-              Text('المقاس ${l.size} مل · الزيت ${exact(l.oil)} ML',
-                  style: cairo(12, FontWeight.w600, muted)),
-              Text('سعر العبوة ${exact(l.price)} ج.م',
+              if (l.size != 0)
+                Text('المقاس ${l.size} مل · الزيت ${exact(l.oil)} ML',
+                    style: cairo(12, FontWeight.w600, muted)),
+              Text('${l.size == 0 ? 'سعر الوحدة' : 'سعر العبوة'} ${exact(l.price)} ج.م',
                   style: cairo(12, FontWeight.w600, muted)),
               Row(children: [
                 step(
