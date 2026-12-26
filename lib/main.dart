@@ -46,7 +46,9 @@ Future<void> checkUpdate(BuildContext context, {bool silent = false}) async {
     if (latest <= buildNumber) return say('عندك آخر نسخة');
     if (!context.mounted) return;
     await showDialog(
-        context: context, barrierDismissible: false, builder: (_) => const UpdateDialog());
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => UpdateDialog(latest));
   } catch (_) {
     say('مشكلة في الاتصال');
   } finally {
@@ -54,87 +56,120 @@ Future<void> checkUpdate(BuildContext context, {bool silent = false}) async {
   }
 }
 
+// التحميل منفصل عن المربع: لو قفلته أو خرجت بيكمل، ولو اتقطع بيكمل من مكانه
+final downloadProgress = ValueNotifier<double?>(null);
+Future<File>? _download;
+
+Future<File> downloadUpdate(int version) =>
+    _download ??= _fetch(version).whenComplete(() => _download = null);
+
+Future<File> _fetch(int version) async {
+  final dir = await getTemporaryDirectory();
+  final done = File('${dir.path}/perfume-$version.apk');
+  if (await done.exists()) {
+    downloadProgress.value = 1;
+    return done;
+  }
+  final part = File('${done.path}.part');
+  var received = await part.exists() ? await part.length() : 0;
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  try {
+    final request =
+        await client.getUrl(Uri.parse('$releases/download/b$version/app-release.apk'));
+    if (received > 0) request.headers.set(HttpHeaders.rangeHeader, 'bytes=$received-');
+    final response = await request.close();
+    if (response.statusCode == 416) {
+      await part.delete();
+      throw const HttpException('restart');
+    }
+    if (response.statusCode != 200 && response.statusCode != 206) {
+      throw const HttpException('download');
+    }
+    // 200 معناها السيرفر هيبعت الملف من أوله
+    final resumed = response.statusCode == 206;
+    if (!resumed) received = 0;
+    final total = response.contentLength > 0 ? received + response.contentLength : -1;
+    final sink = part.openWrite(mode: resumed ? FileMode.append : FileMode.write);
+    try {
+      await for (final chunk in response.timeout(const Duration(seconds: 60))) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (total > 0) downloadProgress.value = received / total;
+      }
+    } finally {
+      await sink.close();
+    }
+    if (total > 0 && received != total) throw const HttpException('incomplete');
+    downloadProgress.value = 1;
+    return part.rename(done.path);
+  } finally {
+    client.close();
+  }
+}
+
 class UpdateDialog extends StatefulWidget {
-  const UpdateDialog({super.key});
+  final int version;
+  const UpdateDialog(this.version, {super.key});
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
 }
 
 class _UpdateDialogState extends State<UpdateDialog> {
-  double? progress;
   String error = '';
+  bool downloading = false;
 
-  bool get downloading => progress != null && progress! < 1;
+  @override
+  void initState() {
+    super.initState();
+    // لو التحميل شغال من قبل، كمل عرضه
+    if (_download != null) update();
+  }
 
   Future<void> update() async {
     setState(() {
-      progress = 0;
+      downloading = true;
       error = '';
     });
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
-      final request =
-          await client.getUrl(Uri.parse('$releases/latest/download/app-release.apk'));
-      final response = await request.close();
-      if (response.statusCode != 200) throw const HttpException('download');
-      final file = File('${(await getTemporaryDirectory()).path}/perfume-update.apk');
-      final sink = file.openWrite();
-      var received = 0;
-      try {
-        await for (final chunk in response.timeout(const Duration(seconds: 30))) {
-          sink.add(chunk);
-          received += chunk.length;
-          if (mounted && response.contentLength > 0) {
-            setState(() => progress = received / response.contentLength);
-          }
-        }
-      } finally {
-        await sink.close();
-      }
-      if (mounted) setState(() => progress = 1);
+      final file = await downloadUpdate(widget.version);
+      if (!mounted) return;
       final result = await OpenFilex.open(file.path);
-      if (result.type != ResultType.done && mounted) {
-        setState(() => error = 'اسمح للتطبيق بتثبيت التحديثات وحاول تاني');
+      if (result.type != ResultType.done) {
+        error = 'اسمح للتطبيق بتثبيت التحديثات وحاول تاني';
       }
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          progress = null;
-          error = 'التحميل ما كملش، حاول تاني';
-        });
-      }
-    } finally {
-      client.close();
+      error = 'التحميل وقف، دوس تاني وهيكمل من مكانه';
     }
+    if (mounted) setState(() => downloading = false);
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-        canPop: !downloading,
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
-          title: const Text('فيه تحديث جديد 🎉'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
+  Widget build(BuildContext context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+        title: const Text('فيه تحديث جديد 🎉'),
+        content: ValueListenableBuilder<double?>(
+          valueListenable: downloadProgress,
+          builder: (_, progress, __) => Column(mainAxisSize: MainAxisSize.min, children: [
             const Text('بياناتك هتفضل زي ما هي.'),
             if (progress != null) ...[
               const SizedBox(height: 20),
               LinearProgressIndicator(value: progress, minHeight: 6),
               const SizedBox(height: 8),
-              Text('${(progress! * 100).round()}%'),
+              Text('${(progress * 100).round()}%'),
             ],
             if (error.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(error, style: const TextStyle(color: Colors.red)),
             ],
           ]),
-          actions: [
-            TextButton(
-                onPressed: downloading ? null : () => Navigator.pop(context),
-                child: const Text('بعدين')),
-            FilledButton(
-                onPressed: downloading ? null : update, child: const Text('حدّث دلوقتي')),
-          ],
         ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(downloading ? 'كمّل في الخلفية' : 'بعدين')),
+          FilledButton(
+              onPressed: downloading ? null : update, child: const Text('حدّث دلوقتي')),
+        ],
       );
 }
 
