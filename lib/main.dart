@@ -1433,19 +1433,7 @@ class _NamesPageState extends State<NamesPage> {
               ),
             ),
             const SizedBox(height: 12),
-            if (best.isNotEmpty) ...[
-              heading('الأكثر مبيعاً'),
-              SizedBox(
-                height: 220,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: best.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 12),
-                  itemBuilder: (_, i) => SizedBox(width: 140, child: card(best[i])),
-                ),
-              ),
-              heading('كل العطور'),
-            ],
+            heading('كل العطور'),
           ]),
         ),
         if (shown.isEmpty)
