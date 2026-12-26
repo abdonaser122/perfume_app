@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'inventory.dart';
+import 'sales.dart';
 
 const purple = Color(0xFF6A2FC8);
 const lilac = Color(0xFFF2E9FF);
@@ -876,6 +877,7 @@ class _SideMenuState extends State<SideMenu> {
               tabItem(Icons.payments_outlined, 'مصاريف', 2),
               tabItem(Icons.inventory_2_outlined, 'المخزون', 1),
               item(Icons.shopping_cart_outlined, 'المشتريات', () => open(const PurchasesPage())),
+              item(Icons.receipt_long_outlined, 'المبيعات', () => open(const SalesPage())),
               const Divider(color: Colors.white24),
               item(Icons.notifications_outlined, 'التنبيهات', () => open(const AlertsPage()),
                   badge: alertsOn ? lowOil.length : 0),
