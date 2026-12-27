@@ -51,6 +51,11 @@ const releases = 'https://github.com/abdonaser122/perfume_app/releases';
 
 // silent: الفحص التلقائي أول ما التطبيق يفتح، من غير أي رسائل
 Future<void> checkUpdate(BuildContext context, {bool silent = false}) async {
+  // التحديث بيتنزل كـ APK، وده للأندرويد بس. الآيفون بيتحدث من TestFlight
+  if (!Platform.isAndroid) {
+    if (!silent && context.mounted) toast(context, 'التحديث على الآيفون من TestFlight');
+    return;
+  }
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   void say(String t) {
     if (!silent && context.mounted) toast(context, t);
