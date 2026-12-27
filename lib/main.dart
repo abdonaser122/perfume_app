@@ -2210,10 +2210,6 @@ class PersonPage extends StatelessWidget {
 }
 
 // مصروف متسجل باسم موظف، أو إلغاء لمصروف
-// تسليم الخزنة: طلوع الفلوس من الدرج عند إغلاق اليوم. مش مبيعات ومش مصروف
-const handoverName = 'تسليم الخزنة';
-bool isHandover(Map e) => e['name'] == handoverName;
-
 bool isExpense(Map e) =>
     e['by'] != '' || ('${e['name']}'.startsWith('إلغاء ') && e['amount'] > 0);
 
@@ -2668,7 +2664,7 @@ class _MoneyPageState extends State<MoneyPage> {
         : moves(dayKey(r.start), dayKey(r.end));
     final out = period.where(isExpense).toList();
     final num spent = -sum(out);
-    final num sales = sum(period.where((e) => !isExpense(e) && !isHandover(e)));
+    final num sales = sum(period.where((e) => !isExpense(e)));
     final shown = period;
     final shownOut = out;
     // القايمة بتتبع نفس الفلتر اللي فوق (اليوم المختار أو الفترة)

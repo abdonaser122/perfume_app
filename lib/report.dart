@@ -96,7 +96,7 @@ class _ReportPageState extends State<ReportPage> {
     // المبيعات والمصاريف من الخزنة، زي صفحة المصاريف بالظبط
     final period = moves(dayKey(range.start), dayKey(range.end));
     final expenses = period.where(isExpense).toList();
-    final num sold = sum(period.where((e) => !isExpense(e) && !isHandover(e)));
+    final num sold = sum(period.where((e) => !isExpense(e)));
     final num spent = -sum(expenses);
 
     final size = RegExp(r' (\d+) مل$');
