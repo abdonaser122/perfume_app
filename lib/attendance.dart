@@ -64,6 +64,33 @@ class _AttendancePageState extends State<AttendancePage> {
     return null;
   }
 
+  // الدقايق اللي اشتغلها الموظف
+  int workedMin(Map<String, dynamic> r) => DateTime.parse(r['check_out'] as String)
+      .difference(DateTime.parse(r['check_in'] as String))
+      .inMinutes;
+
+  // الأوفر تايم: الدقايق اللي بعد الـ 9 ساعات بس
+  int overMin(Map<String, dynamic> r) {
+    final d = workedMin(r) - workHours * 60;
+    return d < 0 ? 0 : d;
+  }
+
+  String durText(int m) => '${m ~/ 60} ساعة ${m % 60} دقيقة';
+
+  Widget stat(String label, String value) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF6F3FA),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(children: [
+          Text(label, style: cairo(13, FontWeight.w700, Colors.black54)),
+          const SizedBox(height: 4),
+          Text(value, style: cairo(17, FontWeight.w900, purple)),
+        ]),
+      );
+
   double hoursOf(Map<String, dynamic> r) {
     final inAt = DateTime.parse(r['check_in'] as String);
     final outAt = DateTime.parse(r['check_out'] as String);
@@ -131,13 +158,17 @@ class _AttendancePageState extends State<AttendancePage> {
                     label: Text('تسجيل انصراف', style: cairo(17, FontWeight.w800)),
                   ),
                 ] else ...[
-                  Text(
-                    'تسجيل حضور الساعة ${hm(DateTime.parse(me['check_in'] as String))}\n'
-                    'تسجيل انصراف الساعة ${hm(DateTime.parse(me['check_out'] as String))}\n'
-                    'عدد ساعات الشغل ${trim(hoursOf(me))} من $workHours',
-                    textAlign: TextAlign.center,
-                    style: cairo(15, FontWeight.w700),
-                  ),
+                  Row(children: [
+                    Expanded(
+                        child: stat('حضور', hm(DateTime.parse(me['check_in'] as String)))),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: stat('انصراف', hm(DateTime.parse(me['check_out'] as String)))),
+                  ]),
+                  const SizedBox(height: 10),
+                  stat('عدد ساعات الشغل', durText(workedMin(me))),
+                  const SizedBox(height: 10),
+                  stat('أوفر تايم', durText(overMin(me))),
                 ],
                 if (error.isNotEmpty)
                   Padding(
