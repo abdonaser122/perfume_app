@@ -209,6 +209,7 @@ class CartPage extends StatefulWidget {
 class _CartPageState extends State<CartPage> {
   final split = PaySplit();
   bool busy = false;
+  String? salesPerson; // البايع اللي عمل البيعة (إجباري قبل الدفع)
 
   num get total => round2(cart.value.fold<num>(0, (a, l) => a + l.total));
 
@@ -224,6 +225,11 @@ class _CartPageState extends State<CartPage> {
   }
 
   Future<void> checkout() async {
+    final who = salesPerson;
+    if (who == null) {
+      toast(context, 'اختار البايع الأول');
+      return;
+    }
     final lines = [...cart.value];
     final due = total;
     setState(() => busy = true);
@@ -256,6 +262,7 @@ class _CartPageState extends State<CartPage> {
         'p_items': items,
         'p_pay': split.main,
         if (due > 0) 'p_pays': split.used,
+        'p_sales_person': who,
       };
       try {
         await supa.rpc('sell', params: params);
@@ -351,6 +358,23 @@ class _CartPageState extends State<CartPage> {
                       Text('${exact(total)} ج.م', style: cairo(22, FontWeight.w900, purple)),
                     ]),
                     const SizedBox(height: 14),
+                    Text('البايع', style: cairo(16, FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      for (final p in expensePeople) ...[
+                        Expanded(
+                          child: ChoiceChip(
+                            label: SizedBox(
+                                width: double.infinity,
+                                child: Text(p, textAlign: TextAlign.center, style: cairo(14, FontWeight.w700))),
+                            selected: salesPerson == p,
+                            onSelected: (_) => setState(() => salesPerson = p),
+                          ),
+                        ),
+                        if (p != expensePeople.last) const SizedBox(width: 8),
+                      ],
+                    ]),
+                    const SizedBox(height: 14),
                     Text('طريقة الدفع', style: cairo(16, FontWeight.w800)),
                     PayFields(split, total, () => setState(() {})),
                   ]),
@@ -361,7 +385,7 @@ class _CartPageState extends State<CartPage> {
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                       child: FilledButton.icon(
                         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(58)),
-                        onPressed: busy || !split.fits(total) ? null : checkout,
+                        onPressed: busy || salesPerson == null || !split.fits(total) ? null : checkout,
                         icon: const Icon(Icons.check_circle_outline),
                         label: Text(
                             busy ? 'استنى...' : 'إتمام العملية · ${exact(total)} ج.م',
