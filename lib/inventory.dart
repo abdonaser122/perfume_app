@@ -680,6 +680,21 @@ class ItemsPage extends StatelessWidget {
       );
 }
 
+// اختيار طريقة الدفع للشراء: المبلغ بيخصم من الخزنة
+Future<String?> pickPay(BuildContext context) => showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: Text('الدفع من إيه؟', style: cairo(18, FontWeight.w800)),
+        children: [
+          for (final m in pays)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, m),
+              child: Text(m, style: cairo(16, FontWeight.w700)),
+            ),
+        ],
+      ),
+    );
+
 // ---------- المشتريات: كل الإضافات من هنا بس ----------
 
 class PurchasesPage extends StatefulWidget {
@@ -698,10 +713,17 @@ class _PurchasesPageState extends State<PurchasesPage> {
       .limit(100);
 
   Future<void> add(String kind, String name, String unit) async {
-    final r = await ask(context, 'إضافة $name', [unit], numbers: true);
+    final r = await ask(context, 'إضافة $name', [unit, 'سعر الشراء (ج.م)'], numbers: true);
     if (r == null || !mounted) return;
     final v = num.tryParse(r[0].trim());
     if (v == null || v <= 0) return toast(context, 'اكتب الكمية صح');
+    final price = r[1].trim().isEmpty ? 0 : num.tryParse(r[1].trim());
+    if (price == null || price < 0) return toast(context, 'سعر الشراء غير صحيح');
+    String? pay;
+    if (price > 0) {
+      pay = await pickPay(context);
+      if (pay == null || !mounted) return;
+    }
     final ok = await send(
         context,
         () => supa.rpc('add_purchase', params: {
@@ -709,6 +731,8 @@ class _PurchasesPageState extends State<PurchasesPage> {
               'p_name': name,
               'p_amount': v,
               'p_by': supa.auth.currentUser?.email ?? '-',
+              'p_price': price,
+              'p_pay': pay,
             }));
     if (ok && mounted) {
       toast(context, 'تمت الإضافة');
@@ -1204,12 +1228,14 @@ class _PerfumeSheetState extends State<PerfumeSheet> {
           text: widget.name == null ? '' : '${productOf(widget.name!, size)?['price'] ?? ''}')
   };
   final grams = TextEditingController();
+  final buyPrice = TextEditingController();
   bool busy = false;
 
   @override
   void dispose() {
     name.dispose();
     grams.dispose();
+    buyPrice.dispose();
     for (final c in prices.values) {
       c.dispose();
     }
@@ -1233,6 +1259,14 @@ class _PerfumeSheetState extends State<PerfumeSheet> {
     }
     final g = grams.text.trim().isEmpty ? 0 : num.tryParse(grams.text.trim());
     if (g == null || g < 0) return toast(context, 'الكمية غير صحيحة');
+    final bp = buyPrice.text.trim().isEmpty ? 0 : num.tryParse(buyPrice.text.trim());
+    if (bp == null || bp < 0) return toast(context, 'سعر الشراء غير صحيح');
+    if (bp > 0 && g <= 0) return toast(context, 'اكتب كمية الزيت مع سعر الشراء');
+    String? pay;
+    if (bp > 0) {
+      pay = await pickPay(context);
+      if (pay == null || !mounted) return;
+    }
 
     setState(() => busy = true);
     final ok = await send(context, () async {
@@ -1256,6 +1290,8 @@ class _PerfumeSheetState extends State<PerfumeSheet> {
           'p_name': base,
           'p_amount': g,
           'p_by': supa.auth.currentUser?.email ?? '-',
+          'p_price': bp,
+          'p_pay': pay,
         });
       }
     });
@@ -1288,6 +1324,7 @@ class _PerfumeSheetState extends State<PerfumeSheet> {
               widget.name == null
                   ? 'كمية الزيت بالجرام'
                   : 'إضافة زيت بالجرام (الموجود ${trim(oilOf(widget.name!))})'),
+          field(buyPrice, 'سعر شراء الكمية دي (ج.م) - اختياري'),
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
             onPressed: busy ? null : save,
