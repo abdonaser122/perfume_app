@@ -2127,10 +2127,15 @@ Future<void> editPerson(BuildContext context, String key) async {
               final file = await ImagePicker()
                   .pickImage(source: ImageSource.gallery, maxWidth: 300, imageQuality: 70);
               if (file == null) return;
-              final path = 'person-$key-${DateTime.now().microsecondsSinceEpoch}.jpg';
-              await supa.storage.from('perfumes').uploadBinary(path, await file.readAsBytes(),
-                  fileOptions: const FileOptions(contentType: 'image/jpeg'));
-              setD(() => photo = supa.storage.from('perfumes').getPublicUrl(path));
+              // اسم الملف لازم يبقى إنجليزي: الاسم العربي في المسار بيرفضه التخزين
+              final path = 'people/${DateTime.now().microsecondsSinceEpoch}.jpg';
+              try {
+                await supa.storage.from('perfumes').uploadBinary(path, await file.readAsBytes(),
+                    fileOptions: const FileOptions(contentType: 'image/jpeg'));
+                setD(() => photo = supa.storage.from('perfumes').getPublicUrl(path));
+              } catch (e) {
+                toast(context, 'مقدرش أرفع الصورة، جرب تاني');
+              }
             },
             child: avatarOf({'label': nameC.text, 'photo': photo}, radius: 40),
           ),
@@ -2205,6 +2210,10 @@ class PersonPage extends StatelessWidget {
 }
 
 // مصروف متسجل باسم موظف، أو إلغاء لمصروف
+// تسليم الخزنة: طلوع الفلوس من الدرج عند إغلاق اليوم. مش مبيعات ومش مصروف
+const handoverName = 'تسليم الخزنة';
+bool isHandover(Map e) => e['name'] == handoverName;
+
 bool isExpense(Map e) =>
     e['by'] != '' || ('${e['name']}'.startsWith('إلغاء ') && e['amount'] > 0);
 
@@ -2659,7 +2668,7 @@ class _MoneyPageState extends State<MoneyPage> {
         : moves(dayKey(r.start), dayKey(r.end));
     final out = period.where(isExpense).toList();
     final num spent = -sum(out);
-    final num sales = sum(period.where((e) => !isExpense(e)));
+    final num sales = sum(period.where((e) => !isExpense(e) && !isHandover(e)));
     final shown = period;
     final shownOut = out;
     // القايمة بتتبع نفس الفلتر اللي فوق (اليوم المختار أو الفترة)
