@@ -1030,7 +1030,6 @@ class _SideMenuState extends State<SideMenu> {
               item(Icons.shopping_cart_outlined, 'المشتريات', () => open(const PurchasesPage())),
               item(Icons.receipt_long_outlined, 'المبيعات', () => open(const SalesPage())),
               item(Icons.how_to_reg_outlined, 'الحضور', () => open(const AttendancePage())),
-              item(Icons.fact_check_outlined, 'إغلاق اليوم', () => open(const CashClosePage())),
               item(Icons.assessment_outlined, 'التقرير الشامل', () => open(const ReportPage())),
               const Divider(color: Colors.white24),
               item(Icons.notifications_outlined, 'التنبيهات', () => open(const AlertsPage()),
@@ -2480,6 +2479,16 @@ class _MoneyPageState extends State<MoneyPage> {
                 label: const Text('تقرير PDF')),
           ),
         ]),
+        const SizedBox(height: 6),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: Colors.white.withAlpha(45)),
+              onPressed: () => Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => const CashClosePage())),
+              icon: const Icon(Icons.fact_check_outlined),
+              label: const Text('اقفل اليوم')),
+        ),
       ]),
     );
   }
@@ -2544,14 +2553,9 @@ class _MoneyPageState extends State<MoneyPage> {
     final num sales = sum(period.where((e) => !isExpense(e)));
     final shown = period;
     final shownOut = out;
-    // قايمة "يوم بيوم" بتفضل على الشهر كله
-    final monthOut = moves(
-            dayKey(r?.start ?? month),
-            dayKey(r?.end ?? DateTime(month.year, month.month + 1, 0)))
-        .where(isExpense)
-        .toList();
+    // القايمة بتتبع نفس الفلتر اللي فوق (اليوم المختار أو الفترة)
     final days = <String, List<Map>>{};
-    for (final e in monthOut) {
+    for (final e in out) {
       days.putIfAbsent('${e['date']}'.substring(0, 10), () => []).add(e);
     }
     final num safe = sum((store.value?['ledger'] ?? []) as List);
