@@ -123,19 +123,55 @@ class _AttendancePageState extends State<AttendancePage> {
     refresh();
   }
 
-  Widget stat(String label, String value, {Color? color}) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF6F3FA),
-          borderRadius: BorderRadius.circular(16),
+  // مربع إحصائية: أيقونة ملونة ورقم واضح
+  Widget stat(String label, String value, IconData icon, {Color? color}) {
+    final c = color ?? purple;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFECE6F3)),
+      ),
+      child: Row(children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: c.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, size: 20, color: c),
         ),
-        child: Column(children: [
-          Text(label, style: cairo(13, FontWeight.w700, Colors.black54)),
-          const SizedBox(height: 4),
-          Text(value, style: cairo(16, FontWeight.w900, color ?? purple)),
-        ]),
-      );
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: cairo(12, FontWeight.w700, Colors.black54)),
+            const SizedBox(height: 2),
+            Text(value, style: cairo(15, FontWeight.w900, c)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  // الحالة: مش مسجل / شغال / خلص
+  Widget statusChip(Map<String, dynamic>? mine) {
+    final (text, color) = mine == null
+        ? ('مش مسجل', Colors.black54)
+        : mine['check_out'] == null
+            ? ('شغال دلوقتي', const Color(0xFF1B8A4B))
+            : ('خلص الشغل', purple);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(text, style: cairo(12, FontWeight.w800, Colors.white)),
+    );
+  }
 
   Widget box(Widget child) => Container(
         width: double.infinity,
@@ -170,11 +206,35 @@ class _AttendancePageState extends State<AttendancePage> {
                 : '${dayKey(range.start)}  إلى  ${dayKey(range.end)}';
 
             return ListView(padding: const EdgeInsets.all(16), children: [
-              box(Column(children: [
-                Text(me, style: cairo(20, FontWeight.w900, purple)),
-                const SizedBox(height: 2),
-                Text('النهارده $today', style: cairo(13, FontWeight.w700, Colors.black54)),
-              ])),
+              Container(
+                padding: const EdgeInsets.all(18),
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(22),
+                  gradient: const LinearGradient(
+                      colors: [Color(0xFF6A2FC8), Color(0xFF25134D)],
+                      begin: Alignment.topRight,
+                      end: Alignment.bottomLeft),
+                ),
+                child: Row(children: [
+                  CircleAvatar(
+                    radius: 26,
+                    backgroundColor: Colors.white,
+                    child: Text(me.isEmpty ? '?' : me[0].toUpperCase(),
+                        style: cairo(22, FontWeight.w900, purple)),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(me, style: cairo(18, FontWeight.w900, Colors.white)),
+                      const SizedBox(height: 2),
+                      Text('النهارده $today',
+                          style: cairo(13, FontWeight.w700, Colors.white70)),
+                    ]),
+                  ),
+                  statusChip(mine),
+                ]),
+              ),
               box(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (mine == null)
                   FilledButton.icon(
@@ -200,18 +260,25 @@ class _AttendancePageState extends State<AttendancePage> {
                   crossAxisSpacing: 10,
                   childAspectRatio: 2.2,
                   children: [
-                    stat('حضور', timeOf(mine, 'check_in')),
-                    stat('انصراف', timeOf(mine, 'check_out')),
+                    stat('حضور', timeOf(mine, 'check_in'), Icons.login_rounded,
+                        color: const Color(0xFF1B8A4B)),
+                    stat('انصراف', timeOf(mine, 'check_out'), Icons.logout_rounded,
+                        color: minus),
                     stat('تأخير', mine == null ? '—' : durText(lateMin(mine)),
-                        color: minus),
+                        Icons.schedule_rounded,
+                        color: const Color(0xFFE08A00)),
                     stat('انصراف بدري', mine == null ? '—' : durText(earlyMin(mine)),
-                        color: minus),
+                        Icons.directions_walk_rounded,
+                        color: const Color(0xFFE08A00)),
                   ],
                 ),
                 const SizedBox(height: 10),
-                stat('عدد ساعات الشغل', mine == null ? '—' : durText(workedMin(mine))),
+                stat('عدد ساعات الشغل', mine == null ? '—' : durText(workedMin(mine)),
+                    Icons.work_outline_rounded),
                 const SizedBox(height: 10),
-                stat('أوفر تايم', mine == null ? '—' : durText(overMin(mine))),
+                stat('أوفر تايم', mine == null ? '—' : durText(overMin(mine)),
+                    Icons.timer_outlined,
+                    color: const Color(0xFF1B8A4B)),
               ])),
               Row(children: [
                 Expanded(
@@ -228,7 +295,16 @@ class _AttendancePageState extends State<AttendancePage> {
               for (final r in data.rows)
                 Card(
                   elevation: 0,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: const BorderSide(color: Color(0xFFECE6F3))),
                   child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: const Color(0xFFF2E9FF),
+                      child: Text('${r['employee']}'.isEmpty ? '?' : '${r['employee']}'[0].toUpperCase(),
+                          style: cairo(15, FontWeight.w900, purple)),
+                    ),
                     title: Text('${r['employee']} · ${r['day']}',
                         style: cairo(15, FontWeight.w700)),
                     subtitle: Text(
