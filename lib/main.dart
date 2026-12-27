@@ -16,6 +16,7 @@ import 'cart.dart';
 import 'inventory.dart';
 import 'report.dart';
 import 'sales.dart';
+import 'people_sales.dart';
 import 'store_items.dart';
 import 'attendance.dart';
 import 'cash_close.dart';
@@ -1029,6 +1030,7 @@ class _SideMenuState extends State<SideMenu> {
               tabItem(Icons.inventory_2_outlined, 'المخزون', 1),
               item(Icons.shopping_cart_outlined, 'المشتريات', () => open(const PurchasesPage())),
               item(Icons.receipt_long_outlined, 'المبيعات', () => open(const SalesPage())),
+              item(Icons.point_of_sale_outlined, 'Sales', () => open(const SalesPeoplePage())),
               item(Icons.how_to_reg_outlined, 'الحضور', () => open(const AttendancePage())),
               item(Icons.assessment_outlined, 'التقرير الشامل', () => open(const ReportPage())),
               const Divider(color: Colors.white24),
@@ -2138,7 +2140,9 @@ Future<void> addExpense(BuildContext context) async {
 }
 
 class ExpenseSheet extends StatefulWidget {
-  const ExpenseSheet({super.key});
+  final String? presetName; // مثلاً "سلفة"
+  final String? presetWho; // البايع اللي متحدد مسبقاً
+  const ExpenseSheet({super.key, this.presetName, this.presetWho});
   @override
   State<ExpenseSheet> createState() => _ExpenseSheetState();
 }
@@ -2147,6 +2151,13 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
   final amount = TextEditingController();
   final item = TextEditingController();
   String? who; // السند: هشام أو يوسف أو اسلام
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.presetName != null) item.text = widget.presetName!;
+    who = widget.presetWho;
+  }
   String pay = pays.first;
   bool busy = false;
   String error = '';
