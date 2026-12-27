@@ -782,7 +782,9 @@ class _ShellState extends State<Shell> {
   }
 
   // زرار سريع شكله واسمه بيتغيروا حسب الصفحة
-  Widget quickButton(BuildContext context) {
+  Widget? quickButton(BuildContext context) {
+    // صفحة المصاريف ليها زرار مصروف جوه الملخص، فمفيش زرار عايم عشان ما يغطيش الشخصيات
+    if (tab == 2) return null;
     if (tab == 0) {
       return AnimatedBuilder(
         animation: Listenable.merge([storeCat, catNames]),
@@ -2576,7 +2578,7 @@ class _MoneyPageState extends State<MoneyPage> {
                     backgroundColor: Colors.white, foregroundColor: const Color(0xFF6A2FC8)),
                 onPressed: () => addExpense(context),
                 icon: const Icon(Icons.add),
-                label: const Text('مصروف')),
+                label: const FittedBox(child: Text('مصروف'))),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -2584,7 +2586,7 @@ class _MoneyPageState extends State<MoneyPage> {
                 style: FilledButton.styleFrom(backgroundColor: Colors.white.withAlpha(45)),
                 onPressed: range == null ? pickRange : () => setState(() => range = null),
                 icon: Icon(range == null ? Icons.filter_alt_outlined : Icons.close),
-                label: Text(range == null ? 'فلتر' : 'إلغاء الفلتر')),
+                label: FittedBox(child: Text(range == null ? 'فلتر' : 'إلغاء الفلتر'))),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -2592,7 +2594,7 @@ class _MoneyPageState extends State<MoneyPage> {
                 style: FilledButton.styleFrom(backgroundColor: Colors.white.withAlpha(45)),
                 onPressed: () => shareDayReport(context, day),
                 icon: const Icon(Icons.picture_as_pdf_outlined),
-                label: const Text('تقرير PDF')),
+                label: const FittedBox(child: Text('تقرير PDF'))),
           ),
         ]),
         const SizedBox(height: 6),
