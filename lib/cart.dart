@@ -361,17 +361,17 @@ class _CartPageState extends State<CartPage> {
                     Text('البايع', style: cairo(16, FontWeight.w800)),
                     const SizedBox(height: 8),
                     Row(children: [
-                      for (final p in expensePeople) ...[
+                      for (final p in peopleList()) ...[
                         Expanded(
                           child: ChoiceChip(
                             label: SizedBox(
                                 width: double.infinity,
-                                child: Text(p, textAlign: TextAlign.center, style: cairo(14, FontWeight.w700))),
-                            selected: salesPerson == p,
-                            onSelected: (_) => setState(() => salesPerson = p),
+                                child: Text('${p['label']}', textAlign: TextAlign.center, style: cairo(14, FontWeight.w700))),
+                            selected: salesPerson == p['key'],
+                            onSelected: (_) => setState(() => salesPerson = p['key'] as String),
                           ),
                         ),
-                        if (p != expensePeople.last) const SizedBox(width: 8),
+                        if (p['key'] != peopleList().last['key']) const SizedBox(width: 8),
                       ],
                     ]),
                     const SizedBox(height: 14),
