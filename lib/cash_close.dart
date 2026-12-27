@@ -64,15 +64,27 @@ class _CashClosePageState extends State<CashClosePage> {
     final cnt = {for (final m in pays) m: round2(parseNum(counted[m]!.text) ?? 0)};
     final diff = round2(cnt.values.fold<num>(0, (a, v) => a + v) -
         exp.values.fold<num>(0, (a, v) => a + v));
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('تقفل اليوم؟', style: cairo(18, FontWeight.w800)),
+        content: Text('الفلوس كلها هتتطلع من الدرج ويبقى صفر', style: cairo(14)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('اقفل')),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
     setState(() => busy = true);
+    // الجرد بيتحفظ، وبعدين رصيد كل طريقة دفع بيتطلع من الخزنة كتسليم
     final ok = await send(
         context,
-        () => supa.from('cash_closes').insert({
-              'day': today,
-              'by': supa.auth.currentUser?.email ?? '-',
-              'expected': exp,
-              'counted': cnt,
-              'diff': diff,
+        () => supa.rpc('close_day', params: {
+              'p_day': today,
+              'p_expected': exp,
+              'p_counted': cnt,
+              'p_diff': diff,
             }));
     if (!mounted) return;
     setState(() => busy = false);
