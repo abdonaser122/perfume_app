@@ -19,6 +19,7 @@ import 'sales.dart';
 import 'store_items.dart';
 import 'attendance.dart';
 import 'cash_close.dart';
+import 'offline.dart';
 
 const purple = Color(0xFF6A2FC8);
 const lilac = Color(0xFFF2E9FF);
@@ -722,6 +723,11 @@ class _ShellState extends State<Shell> {
       failed = true;
     }
     if (mounted) setState(() => offline = failed);
+    // النت رجع: نزامن اللي اتحفظ على الجهاز
+    if (!failed) {
+      final n = await flushPending();
+      if (n > 0 && mounted) toast(context, 'اتزامن $n عملية من اللي اتسجلت بدون نت');
+    }
   }
 
   // أول ما البرنامج يفتح: التحديث الأول لو فيه، وبعده تنبيه "متنساش"
@@ -740,6 +746,7 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => welcome());
+    loadPending();
     supa.auth.refreshSession().then((_) => refresh(), onError: (_) {});
     // النسخة التلقائية بعد ما الشاشة تفتح، عشان ما تزحمش التحميل
     if (isAdmin) {
@@ -2075,9 +2082,9 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
       busy = true;
       error = '';
     });
+    final params = {'p_name': name, 'p_amount': v, 'p_by': sanad, 'p_pay': pay};
     try {
-      await supa.rpc('add_expense',
-          params: {'p_name': name, 'p_amount': v, 'p_by': sanad, 'p_pay': pay});
+      await supa.rpc('add_expense', params: params);
       try {
         await reload();
       } catch (_) {}
@@ -2086,7 +2093,13 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
     } on PostgrestException catch (e) {
       error = e.message;
     } catch (_) {
-      error = 'مشكلة في الاتصال، راجع قبل ما تعيد';
+      // النت قاطع: بنحفظ المصروف على الجهاز، وهيتزامن لما النت يرجع
+      await enqueue('add_expense', params);
+      if (mounted) {
+        toast(context, 'اتحفظ على الجهاز، هيتزامن لما النت يرجع');
+        Navigator.pop(context, true);
+      }
+      return;
     }
     if (mounted) setState(() => busy = false);
   }

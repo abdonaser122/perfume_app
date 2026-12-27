@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'inventory.dart';
 import 'main.dart';
+import 'offline.dart';
 
 // بيقبل الأرقام العربي كمان
 num? parseNum(String text) {
@@ -251,11 +252,19 @@ class _CartPageState extends State<CartPage> {
             .single())['id'];
         items.add({'id': id, 'qty': l.qty, 'price': l.price, 'g': l.oil});
       }
-      await supa.rpc('sell', params: {
+      final params = {
         'p_items': items,
         'p_pay': split.main,
         if (due > 0) 'p_pays': split.used,
-      });
+      };
+      try {
+        await supa.rpc('sell', params: params);
+      } catch (e) {
+        if (!isOfflineError(e)) rethrow;
+        // النت قاطع: البيع بيتحفظ على الجهاز، وهيتزامن لما النت يرجع
+        await enqueue('sell', params);
+        if (mounted) toast(context, 'اتحفظ على الجهاز، هيتزامن لما النت يرجع');
+      }
     });
     if (ok) await setCart([]);
     if (!mounted) return;
