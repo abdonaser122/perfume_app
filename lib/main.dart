@@ -2049,6 +2049,61 @@ List<Map> moves(String from, String to) {
   return list.reversed.toList();
 }
 
+// الأشخاص اللي بيتسجلوا كسند للمصاريف
+const expensePeople = ['هشام', 'يوسف', 'اسلام'];
+
+// شخصية: دايرة فيها الحرف الأول، والاسم تحتها. الضغط بيفتح كل حركاته
+Widget personTile(BuildContext context, String name) => InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: () =>
+          Navigator.push(context, MaterialPageRoute(builder: (_) => PersonPage(name))),
+      child: Column(children: [
+        CircleAvatar(
+          radius: 30,
+          backgroundColor: lilac,
+          child: Text(name.substring(0, 1),
+              style: cairo(22, FontWeight.w900, const Color(0xFF6A2FC8))),
+        ),
+        const SizedBox(height: 6),
+        Text(name, style: cairo(14, FontWeight.w800)),
+      ]),
+    );
+
+// كل الحركات اللي نزلت على اسم الشخص (من غير فلتر تاريخ)
+class PersonPage extends StatelessWidget {
+  final String name;
+  const PersonPage(this.name, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = [
+      for (final e in moves('0000-01-01', '9999-12-31'))
+        if (e['by'] == name) e
+    ];
+    final num total = sum(rows.where((e) => (e['amount'] as num) < 0));
+    return Scaffold(
+      appBar: pageBar(context, name),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+              color: lilac, borderRadius: BorderRadius.circular(20)),
+          child: Column(children: [
+            Text('إجمالي المصاريف على $name', style: cairo(14, FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(money(-total), style: cairo(22, FontWeight.w900, minus)),
+            Text('${rows.length} حركة', style: cairo(13, FontWeight.w600, Colors.black54)),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        if (rows.isEmpty)
+          Text('مفيش حركات على $name لسه', style: cairo(14)),
+        for (final e in rows) moveTile(e),
+      ]),
+    );
+  }
+}
+
 // مصروف متسجل باسم موظف، أو إلغاء لمصروف
 bool isExpense(Map e) =>
     e['by'] != '' || ('${e['name']}'.startsWith('إلغاء ') && e['amount'] > 0);
@@ -2091,7 +2146,7 @@ class ExpenseSheet extends StatefulWidget {
 class _ExpenseSheetState extends State<ExpenseSheet> {
   final amount = TextEditingController();
   final item = TextEditingController();
-  final voucher = TextEditingController();
+  String? who; // السند: هشام أو يوسف أو اسلام
   String pay = pays.first;
   bool busy = false;
   String error = '';
@@ -2101,15 +2156,12 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
     final name = item.text.trim();
     if (v == null || v <= 0) return setState(() => error = 'اكتب القيمة صح');
     if (name.isEmpty) return setState(() => error = 'اكتب البند');
-    // لو السند فاضي بنحط اسمك، عشان الحركة تفضل متسجلة باسم حد
-    final sanad = voucher.text.trim().isEmpty
-        ? userName(supa.auth.currentUser?.email ?? '-')
-        : voucher.text.trim();
+    if (who == null) return setState(() => error = 'اختار السند: هشام أو يوسف أو اسلام');
     setState(() {
       busy = true;
       error = '';
     });
-    final params = {'p_name': name, 'p_amount': v, 'p_by': sanad, 'p_pay': pay};
+    final params = {'p_name': name, 'p_amount': v, 'p_by': who, 'p_pay': pay};
     try {
       await supa.rpc('add_expense', params: params);
       try {
@@ -2238,11 +2290,26 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
                 decoration: field('البند', Icons.receipt_long_outlined),
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: voucher,
-                decoration: field('السند', Icons.confirmation_number_outlined,
-                    hint: 'رقم أو اسم السند (اختياري)'),
-              ),
+              Text('السند', style: cairo(14, FontWeight.w700)),
+              const SizedBox(height: 8),
+              // السند إجباري: لازم تختار واحد من الثلاثة
+              Row(children: [
+                for (final p in expensePeople) ...[
+                  Expanded(
+                    child: ChoiceChip(
+                      label: SizedBox(
+                          width: double.infinity,
+                          child: Text(p, textAlign: TextAlign.center, style: cairo(14, FontWeight.w700))),
+                      selected: who == p,
+                      onSelected: (_) => setState(() {
+                        who = p;
+                        error = '';
+                      }),
+                    ),
+                  ),
+                  if (p != expensePeople.last) const SizedBox(width: 8),
+                ],
+              ]),
               if (error.isNotEmpty)
                 Container(
                   margin: const EdgeInsets.only(top: 12),
@@ -2496,14 +2563,7 @@ class _MoneyPageState extends State<MoneyPage> {
       ]),
       const SizedBox(height: 8),
       Row(children: [
-        miniStat('عدد الحركات', '${shown.length}', Icons.swap_vert),
-        const SizedBox(width: 8),
-        miniStat('عدد المصاريف', '${shownOut.length}', Icons.receipt_long_outlined),
-        const SizedBox(width: 8),
-        miniStat(
-            'أكبر مصروف',
-            shownOut.isEmpty ? '-' : money(-shownOut.map((e) => e['amount'] as num).reduce((a, b) => a < b ? a : b)),
-            Icons.trending_down),
+        for (final p in expensePeople) Expanded(child: personTile(context, p)),
       ]),
       title('المصاريف يوم بيوم'),
       if (days.isEmpty)
