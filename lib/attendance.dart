@@ -317,3 +317,51 @@ class _AttendancePageState extends State<AttendancePage> {
         ),
       );
 }
+
+// لو الموظف نسي ينصرف يوم قبل: البرنامج يسأله أول ما يفتح.
+// لو خلص، الانصراف بيتسجل على ميعاد نهاية الشيفت بدل الوقت اللي فتح فيه البرنامج
+Future<void> askForgottenCheckout(BuildContext context) async {
+  try {
+    final me = userName(supa.auth.currentUser?.email ?? '');
+    final today = dayKey(DateTime.now());
+    final open = await supa
+        .from('attendance')
+        .select()
+        .eq('employee', me)
+        .isFilter('check_out', null)
+        .lt('day', today)
+        .order('day', ascending: false)
+        .limit(1)
+        .maybeSingle();
+    if (open == null || !context.mounted) return;
+
+    final checkIn = DateTime.parse('${open['check_in']}').toLocal();
+    final day = DateTime.parse('${open['day']}');
+    final scheduledEnd = DateTime(day.year, day.month, day.day, shiftStartHour + workHours);
+    final suggested = scheduledEnd.isAfter(checkIn)
+        ? scheduledEnd
+        : checkIn.add(const Duration(hours: workHours));
+    final time =
+        '${suggested.hour.toString().padLeft(2, '0')}:${suggested.minute.toString().padLeft(2, '0')}';
+
+    final done = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('إنت لسه شغال؟', style: cairo(18, FontWeight.w800)),
+        content: Text(
+            'فاضل مسجل انصراف يوم ${open['day']}. لو خلصت، هنسجل الانصراف على الساعة $time.',
+            style: cairo(14)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('أيوه، لسه')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('لأ، خلصت')),
+        ],
+      ),
+    );
+    if (done != true) return;
+    await supa
+        .from('attendance')
+        .update({'check_out': suggested.toUtc().toIso8601String()}).eq('id', open['id']);
+  } catch (_) {
+    // لو النت مش موجود، مفيش داعي نزعج الموظف
+  }
+}
