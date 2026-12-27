@@ -61,7 +61,8 @@ Future<void> shareDayReport(BuildContext context, DateTime day) async {
           headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
         ),
       heading('المصاريف على كل سند'),
-      for (final p in expensePeople) line(p, fmt(-sum(out.where((e) => e['by'] == p)))),
+      for (final p in peopleList())
+        line('${p['label']}', fmt(-sum(out.where((e) => e['by'] == p['key'])))),
       line('إجمالي المصاريف', fmt(spent), strong: true),
       heading('الصافي'),
       line('مبيعات - مصاريف', fmt(net), strong: true),

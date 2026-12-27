@@ -234,12 +234,26 @@ Future<void> reload() async {
       [supa.rpc('app_data'), supa.from('names').select('name, cat, fav')]);
   final inv = await Future.wait([rows('inv_tabs'), rows('inv_items')]);
   final shop = await Future.wait([rows('tuna_items'), rows('gift_items')]);
+  // الأشخاص (السند): الاسم والصورة بيتعدلوا، والمفتاح ثابت
+  List<Map<String, dynamic>> people;
+  try {
+    people = [
+      for (final r in await supa.from('people').select().order('key') as List)
+        Map<String, dynamic>.from(r as Map)
+    ];
+  } catch (_) {
+    people = [
+      for (final p in (store.value?['people'] ?? []) as List)
+        Map<String, dynamic>.from(p as Map)
+    ];
+  }
   catNames.value = readCatNames();
   store.value = {
     'inv_tabs': inv[0],
     'inv_items': inv[1],
     'tuna_items': shop[0],
     'gift_items': shop[1],
+    'people': people,
     ...Map<String, dynamic>.from(results[0] as Map),
     'info': {for (final n in results[1] as List) n['name'] as String: n},
   };
@@ -2050,59 +2064,143 @@ List<Map> moves(String from, String to) {
   return list.reversed.toList();
 }
 
-// الأشخاص اللي بيتسجلوا كسند للمصاريف
-const expensePeople = ['هشام', 'يوسف', 'اسلام'];
+// الأشخاص اللي بيتسجلوا كسند للمصاريف: من جدول people (المفتاح ثابت، والاسم والصورة بيتعدلوا)
+const defaultPeople = ['هشام', 'يوسف', 'اسلام'];
 
-// شخصية: دايرة فيها الحرف الأول، والاسم تحتها. الضغط بيفتح كل حركاته
-Widget personTile(BuildContext context, String name) => InkWell(
+List<Map> peopleList() {
+  final list = [for (final p in (store.value?['people'] ?? []) as List) p as Map];
+  if (list.isEmpty) {
+    return [for (final k in defaultPeople) {'key': k, 'label': k, 'photo': null}];
+  }
+  return list;
+}
+
+String labelOf(String key) {
+  for (final p in peopleList()) {
+    if (p['key'] == key) return '${p['label']}';
+  }
+  return key;
+}
+
+// دايرة الشخص: صورته لو اتحطت، وإلا أول حرف من اسمه
+Widget avatarOf(Map p, {double radius = 30}) {
+  final photo = p['photo'];
+  final label = '${p['label']}';
+  return CircleAvatar(
+    radius: radius,
+    backgroundColor: lilac,
+    backgroundImage: photo == null ? null : NetworkImage('$photo'),
+    child: photo == null
+        ? Text(label.isEmpty ? '?' : label.substring(0, 1),
+            style: cairo(radius * 0.73, FontWeight.w900, const Color(0xFF6A2FC8)))
+        : null,
+  );
+}
+
+// شخصية في صفحة المصاريف: الدايرة والاسم تحتها. الضغط بيفتح كل حركاته
+Widget personTile(BuildContext context, Map p) => InkWell(
       borderRadius: BorderRadius.circular(20),
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => PersonPage(name))),
+      onTap: () => Navigator.push(
+          context, MaterialPageRoute(builder: (_) => PersonPage('${p['key']}'))),
       child: Column(children: [
-        CircleAvatar(
-          radius: 30,
-          backgroundColor: lilac,
-          child: Text(name.substring(0, 1),
-              style: cairo(22, FontWeight.w900, const Color(0xFF6A2FC8))),
-        ),
+        avatarOf(p),
         const SizedBox(height: 6),
-        Text(name, style: cairo(14, FontWeight.w800)),
+        Text('${p['label']}', style: cairo(14, FontWeight.w800)),
       ]),
     );
 
-// كل الحركات اللي نزلت على اسم الشخص (من غير فلتر تاريخ)
+// تعديل الاسم والصورة للشخص (المفتاح بيفضل زي ما هو عشان الحركات القديمة تفضل مربوطة)
+Future<void> editPerson(BuildContext context, String key) async {
+  final current = peopleList().firstWhere((p) => p['key'] == key,
+      orElse: () => {'key': key, 'label': key, 'photo': null});
+  final nameC = TextEditingController(text: '${current['label']}');
+  String? photo = current['photo'] as String?;
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, setD) => AlertDialog(
+        title: Text('تعديل الشخص', style: cairo(18, FontWeight.w800)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          GestureDetector(
+            onTap: () async {
+              final file = await ImagePicker()
+                  .pickImage(source: ImageSource.gallery, maxWidth: 300, imageQuality: 70);
+              if (file == null) return;
+              final path = 'person-$key-${DateTime.now().microsecondsSinceEpoch}.jpg';
+              await supa.storage.from('perfumes').uploadBinary(path, await file.readAsBytes(),
+                  fileOptions: const FileOptions(contentType: 'image/jpeg'));
+              setD(() => photo = supa.storage.from('perfumes').getPublicUrl(path));
+            },
+            child: avatarOf({'label': nameC.text, 'photo': photo}, radius: 40),
+          ),
+          const SizedBox(height: 4),
+          Text('دوس على الصورة عشان تغيرها',
+              style: cairo(12, FontWeight.w600, Colors.black54)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: nameC,
+            decoration: const InputDecoration(labelText: 'الاسم', border: OutlineInputBorder()),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حفظ')),
+        ],
+      ),
+    ),
+  );
+  if (saved != true || !context.mounted) return;
+  final label = nameC.text.trim();
+  if (label.isEmpty) return toast(context, 'اكتب الاسم');
+  final ok = await send(context,
+      () => supa.from('people').upsert({'key': key, 'label': label, 'photo': photo}));
+  if (ok && context.mounted) toast(context, 'اتحفظ التعديل');
+}
+
+// كل الحركات اللي نزلت على الشخص (من غير فلتر تاريخ)
 class PersonPage extends StatelessWidget {
-  final String name;
-  const PersonPage(this.name, {super.key});
+  final String personKey;
+  const PersonPage(this.personKey, {super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final rows = [
-      for (final e in moves('0000-01-01', '9999-12-31'))
-        if (e['by'] == name) e
-    ];
-    final num total = sum(rows.where((e) => (e['amount'] as num) < 0));
-    return Scaffold(
-      appBar: pageBar(context, name),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-              color: lilac, borderRadius: BorderRadius.circular(20)),
-          child: Column(children: [
-            Text('إجمالي المصاريف على $name', style: cairo(14, FontWeight.w700)),
-            const SizedBox(height: 4),
-            Text(money(-total), style: cairo(22, FontWeight.w900, minus)),
-            Text('${rows.length} حركة', style: cairo(13, FontWeight.w600, Colors.black54)),
-          ]),
-        ),
-        const SizedBox(height: 14),
-        if (rows.isEmpty)
-          Text('مفيش حركات على $name لسه', style: cairo(14)),
-        for (final e in rows) moveTile(e),
-      ]),
-    );
-  }
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: store,
+        builder: (context, _, __) {
+          final name = labelOf(personKey);
+          final rows = [
+            for (final e in moves('0000-01-01', '9999-12-31'))
+              if (e['by'] == personKey) e
+          ];
+          final num total = sum(rows.where((e) => (e['amount'] as num) < 0));
+          return Scaffold(
+            appBar: pageBar(context, name, actions: [
+              IconButton(
+                  tooltip: 'تعديل',
+                  onPressed: () => editPerson(context, personKey),
+                  icon: const Icon(Icons.edit_outlined)),
+            ]),
+            body: ListView(padding: const EdgeInsets.all(16), children: [
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration:
+                    BoxDecoration(color: lilac, borderRadius: BorderRadius.circular(20)),
+                child: Column(children: [
+                  avatarOf({'label': name, 'photo': peopleList().firstWhere((p) => p['key'] == personKey, orElse: () => {'photo': null})['photo']}, radius: 34),
+                  const SizedBox(height: 10),
+                  Text('إجمالي المصاريف على $name', style: cairo(14, FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text(money(-total), style: cairo(22, FontWeight.w900, minus)),
+                  Text('${rows.length} حركة',
+                      style: cairo(13, FontWeight.w600, Colors.black54)),
+                ]),
+              ),
+              const SizedBox(height: 14),
+              if (rows.isEmpty) Text('مفيش حركات على $name لسه', style: cairo(14)),
+              for (final e in rows) moveTile(e),
+            ]),
+          );
+        },
+      );
 }
 
 // مصروف متسجل باسم موظف، أو إلغاء لمصروف
@@ -2295,20 +2393,20 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
               const SizedBox(height: 8),
               // السند إجباري: لازم تختار واحد من الثلاثة
               Row(children: [
-                for (final p in expensePeople) ...[
+                for (final p in peopleList()) ...[
                   Expanded(
                     child: ChoiceChip(
                       label: SizedBox(
                           width: double.infinity,
-                          child: Text(p, textAlign: TextAlign.center, style: cairo(14, FontWeight.w700))),
-                      selected: who == p,
+                          child: Text('${p['label']}', textAlign: TextAlign.center, style: cairo(14, FontWeight.w700))),
+                      selected: who == p['key'],
                       onSelected: (_) => setState(() {
-                        who = p;
+                        who = '${p['key']}';
                         error = '';
                       }),
                     ),
                   ),
-                  if (p != expensePeople.last) const SizedBox(width: 8),
+                  const SizedBox(width: 8),
                 ],
               ]),
               if (error.isNotEmpty)
@@ -2572,7 +2670,7 @@ class _MoneyPageState extends State<MoneyPage> {
       ]),
       const SizedBox(height: 8),
       Row(children: [
-        for (final p in expensePeople) Expanded(child: personTile(context, p)),
+        for (final p in peopleList()) Expanded(child: personTile(context, p)),
       ]),
       title('المصاريف يوم بيوم'),
       if (days.isEmpty)
