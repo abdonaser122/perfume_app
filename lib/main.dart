@@ -2495,16 +2495,6 @@ class _MoneyPageState extends State<MoneyPage> {
         for (final m in pays) method(m, sum(shown.where((e) => e['pay'] == m))),
       ]),
       const SizedBox(height: 8),
-      Row(children: [
-        miniStat('عدد الحركات', '${shown.length}', Icons.swap_vert),
-        const SizedBox(width: 8),
-        miniStat('عدد المصاريف', '${shownOut.length}', Icons.receipt_long_outlined),
-        const SizedBox(width: 8),
-        miniStat(
-            'أكبر مصروف',
-            shownOut.isEmpty ? '-' : money(-shownOut.map((e) => e['amount'] as num).reduce((a, b) => a < b ? a : b)),
-            Icons.trending_down),
-      ]),
       title('المصاريف يوم بيوم'),
       if (days.isEmpty)
         emptyNote(
