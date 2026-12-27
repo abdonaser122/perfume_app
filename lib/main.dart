@@ -752,6 +752,8 @@ class _ShellState extends State<Shell> {
     final loading = refresh();
     await checkUpdate(context, silent: true);
     await loading;
+    if (!mounted) return;
+    await askForgottenCheckout(context);
     if (!mounted || store.value == null || !alertsOn) return;
     await showDialog(
         context: context,
