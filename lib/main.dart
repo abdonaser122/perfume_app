@@ -19,6 +19,7 @@ import 'sales.dart';
 import 'store_items.dart';
 import 'attendance.dart';
 import 'cash_close.dart';
+import 'day_report.dart';
 import 'offline.dart';
 
 const purple = Color(0xFF6A2FC8);
@@ -2469,6 +2470,14 @@ class _MoneyPageState extends State<MoneyPage> {
                 onPressed: range == null ? pickRange : () => setState(() => range = null),
                 icon: Icon(range == null ? Icons.filter_alt_outlined : Icons.close),
                 label: Text(range == null ? 'فلتر' : 'إلغاء الفلتر')),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.white.withAlpha(45)),
+                onPressed: () => shareDayReport(context, day),
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: const Text('تقرير PDF')),
           ),
         ]),
       ]),
