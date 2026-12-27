@@ -1363,6 +1363,18 @@ class _UsersPageState extends State<UsersPage> {
     if (yes == true) await call({'action': 'delete', 'id': u['id']});
   }
 
+  Future<void> setActive(Map u, bool active) =>
+      call({'action': 'setActive', 'id': u['id'], 'active': active});
+
+  Future<void> changePassword(Map u) async {
+    final r = await ask(context, 'باسورد ${u['name']}', ['الباسورد الجديد', 'اكتبه تاني']);
+    if (r == null || !mounted) return;
+    if (r[0].length < 8) return toast(context, 'الباسورد 8 حروف على الأقل');
+    if (r[0] != r[1]) return toast(context, 'الباسوردين مش زي بعض');
+    final ok = await call({'action': 'setPassword', 'id': u['id'], 'password': r[0]});
+    if (ok && mounted) toast(context, 'تم تغيير الباسورد');
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: pageBar(context, 'المستخدمين'),
@@ -1394,12 +1406,27 @@ class _UsersPageState extends State<UsersPage> {
             ListTile(
               title: Text(u['name']),
               subtitle: Text(
-                  '${u['role'] == 'admin' ? 'مدير' : 'موظف'} · ${when(u['created']).substring(0, 10)}'),
+                  '${u['role'] == 'admin' ? 'مدير' : 'موظف'} · '
+                  '${u['active'] == false ? 'موقوف' : 'فعال'} · '
+                  '${when(u['created']).substring(0, 10)}'),
               trailing: u['role'] == 'admin'
                   ? const Text('محمي')
-                  : TextButton(
-                      onPressed: busy ? null : () => remove(u),
-                      child: const Text('حذف', style: TextStyle(color: Colors.red))),
+                  : Row(mainAxisSize: MainAxisSize.min, children: [
+                      Switch(
+                        value: u['active'] != false,
+                        onChanged: busy ? null : (v) => setActive(u, v),
+                      ),
+                      IconButton(
+                        tooltip: 'تغيير الباسورد',
+                        onPressed: busy ? null : () => changePassword(u),
+                        icon: const Icon(Icons.lock_reset),
+                      ),
+                      IconButton(
+                        tooltip: 'حذف',
+                        onPressed: busy ? null : () => remove(u),
+                        icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      ),
+                    ]),
             ),
         ]),
       );
