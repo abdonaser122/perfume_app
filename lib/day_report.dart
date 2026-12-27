@@ -9,7 +9,7 @@ import 'main.dart';
 Future<void> shareDayReport(BuildContext context, DateTime day) async {
   final key = dayKey(day);
   final list = moves(key, key);
-  final sales = list.where((e) => !isExpense(e) && !isHandover(e)).toList();
+  final sales = list.where((e) => !isExpense(e)).toList();
   final out = list.where(isExpense).toList();
   final num salesTotal = sum(sales);
   final num spent = -sum(out);
