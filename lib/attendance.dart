@@ -252,26 +252,19 @@ class _AttendancePageState extends State<AttendancePage> {
                     label: Text('تسجيل انصراف', style: cairo(17, FontWeight.w800)),
                   ),
                 const SizedBox(height: 12),
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  childAspectRatio: 2.2,
-                  children: [
-                    stat('حضور', timeOf(mine, 'check_in'), Icons.login_rounded,
-                        color: const Color(0xFF1B8A4B)),
-                    stat('انصراف', timeOf(mine, 'check_out'), Icons.logout_rounded,
-                        color: minus),
-                    stat('تأخير', mine == null ? '—' : durText(lateMin(mine)),
-                        Icons.schedule_rounded,
-                        color: const Color(0xFFE08A00)),
-                    stat('انصراف بدري', mine == null ? '—' : durText(earlyMin(mine)),
-                        Icons.directions_walk_rounded,
-                        color: const Color(0xFFE08A00)),
-                  ],
-                ),
+                Row(children: [
+                  Expanded(
+                      child: stat('حضور', timeOf(mine, 'check_in'), Icons.login_rounded,
+                          color: const Color(0xFF1B8A4B))),
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: stat('انصراف', timeOf(mine, 'check_out'), Icons.logout_rounded,
+                          color: minus)),
+                ]),
+                const SizedBox(height: 10),
+                stat('انصراف بدري', mine == null ? '—' : durText(earlyMin(mine)),
+                    Icons.directions_walk_rounded,
+                    color: const Color(0xFFE08A00)),
                 const SizedBox(height: 10),
                 stat('عدد ساعات الشغل', mine == null ? '—' : durText(workedMin(mine)),
                     Icons.work_outline_rounded),
@@ -309,7 +302,7 @@ class _AttendancePageState extends State<AttendancePage> {
                         style: cairo(15, FontWeight.w700)),
                     subtitle: Text(
                         'حضور ${timeOf(r, 'check_in')} · انصراف ${timeOf(r, 'check_out')}'
-                        '\nتأخير ${durText(lateMin(r))} · انصراف بدري ${durText(earlyMin(r))}'
+                        '\nانصراف بدري ${durText(earlyMin(r))}'
                         ' · أوفر تايم ${durText(overMin(r))}',
                         style: cairo(12)),
                     isThreeLine: true,
