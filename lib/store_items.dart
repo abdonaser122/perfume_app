@@ -216,6 +216,53 @@ class ItemSalePage extends StatefulWidget {
 
 class _ItemSalePageState extends State<ItemSalePage> {
   late final Map<int, int> picks = {for (final s in sizesOf(widget.table)) s: 0};
+  // أسعار الأحجام: بتتعدل من الصفحة نفسها
+  late final Map<int, TextEditingController> priceC = {
+    for (final s in sizesOf(widget.table))
+      s: TextEditingController(
+          text: sizeProduct(widget.name, s) == null
+              ? ''
+              : trim(sizeProduct(widget.name, s)!['price'] as num))
+  };
+  bool saving = false;
+
+  // تعديل الصنف كله (الاسم والأحجام والمخزون) من نفس شيت الإضافة
+  void editItem() {
+    final row = storeRows(widget.table).firstWhere(
+      (r) => r['name'] == widget.name,
+      orElse: () => {'name': widget.name, 'price': 0, 'size': sizesOf(widget.table).first},
+    );
+    addStoreItem(context, widget.table, row).then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  // حفظ أسعار الأحجام: لو الحجم مش متسجل بيتسجل بسعره
+  Future<void> savePrices() async {
+    final n = widget.name;
+    setState(() => saving = true);
+    final ok = await send(context, () async {
+      for (final s in sizesOf(widget.table)) {
+        final p = num.tryParse(priceC[s]!.text.trim());
+        if (p == null) continue;
+        final ex = sizeProduct(n, s);
+        if (ex == null) {
+          await supa.from('products').insert({
+            'name': '$n $s مل',
+            'base': n,
+            'size': s,
+            'price': p,
+            'stock': 0,
+          });
+        } else {
+          await supa.from('products').update({'price': p}).eq('id', ex['id']);
+        }
+      }
+    });
+    if (!mounted) return;
+    setState(() => saving = false);
+    if (ok) toast(context, 'اتحفظت الأسعار');
+  }
 
   // اللي متضاف للسلة قبل كده من نفس الحجم
   int inCart(int s) => cart.value
@@ -284,11 +331,48 @@ class _ItemSalePageState extends State<ItemSalePage> {
   Widget build(BuildContext context) {
     final any = picks.values.any((v) => v > 0);
     return Scaffold(
-      appBar: pageBar(context, widget.name),
+      appBar: pageBar(context, widget.name,
+          actions: [
+            IconButton(
+                tooltip: 'تعديل الصنف',
+                onPressed: editItem,
+                icon: const Icon(Icons.edit_outlined)),
+          ]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Text('حجم العبوة والعدد', style: cairo(16, FontWeight.w800)),
         const SizedBox(height: 12),
         for (final s in picks.keys) sizeCard(s),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: hairline),
+              borderRadius: BorderRadius.circular(18)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('إضافة السعر', style: cairo(15, FontWeight.w800)),
+            const SizedBox(height: 10),
+            for (final s in priceC.keys) ...[
+              TextField(
+                controller: priceC[s],
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'سعر $s مل',
+                  filled: true,
+                  fillColor: const Color(0xFFF6F3FA),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              onPressed: saving ? null : savePrices,
+              child: Text(saving ? 'استنى...' : 'حفظ الأسعار', style: cairo(15, FontWeight.w800)),
+            ),
+          ]),
+        ),
       ]),
       bottomNavigationBar: SafeArea(
         child: Padding(
