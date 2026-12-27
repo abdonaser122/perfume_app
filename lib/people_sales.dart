@@ -52,13 +52,13 @@ class SalesPeoplePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
-        length: expensePeople.length,
+        length: peopleList().length,
         child: Scaffold(
           appBar: pageBar(context, 'Sales'),
           body: Column(children: [
-            TabBar(tabs: [for (final p in expensePeople) Tab(text: p)]),
+            TabBar(tabs: [for (final p in peopleList()) Tab(text: '${p['label']}')]),
             Expanded(
-              child: TabBarView(children: [for (final p in expensePeople) PersonSales(p)]),
+              child: TabBarView(children: [for (final p in peopleList()) PersonSales('${p['key']}', '${p['label']}')]),
             ),
           ]),
         ),
@@ -66,8 +66,9 @@ class SalesPeoplePage extends StatelessWidget {
 }
 
 class PersonSales extends StatelessWidget {
-  final String who;
-  const PersonSales(this.who, {super.key});
+  final String who; // المفتاح اللي في الداتا
+  final String label; // الاسم اللي بيظهر
+  const PersonSales(this.who, this.label, {super.key});
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
