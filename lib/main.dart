@@ -2309,16 +2309,32 @@ Widget moveTile(Map e) {
   final num v = e['amount'];
   final color = v < 0 ? minus : plus;
   final time = '${e['date']}'.substring(11);
+  final editable = v < 0 && e['by'] != '' && e['id'] != null;
   return Card(
-    child: ListTile(
-      leading: Icon(v < 0 ? Icons.remove_circle : Icons.add_circle, color: color),
-      title: Text('${e['name']}'),
-      subtitle: Text(
-          e['by'] == '' ? '$time · ${e['pay']}' : '$time · ${e['pay']} · ${e['by']}'),
-      trailing: Text(signed(v),
-          style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.bold)),
+    child: Builder(
+      builder: (ctx) => ListTile(
+        leading: Icon(v < 0 ? Icons.remove_circle : Icons.add_circle, color: color),
+        title: Text('${e['name']}'),
+        subtitle: Text(
+            e['by'] == '' ? '$time · ${e['pay']}' : '$time · ${e['pay']} · ${e['by']}'),
+        trailing: Text(signed(v),
+            style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.bold)),
+        onTap: editable ? () => editExpense(ctx, e) : null,
+      ),
     ),
   );
+}
+
+// تعديل مصروف متسجل (لو كتبته غلط): بيفتح نفس شاشة المصروف متعبية بياناته
+Future<void> editExpense(BuildContext context, Map e) async {
+  final saved = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: Colors.white,
+    builder: (_) => ExpenseSheet(editOf: e),
+  );
+  if (saved == true && context.mounted) toast(context, 'تم تعديل المصروف');
 }
 
 Future<void> addExpense(BuildContext context) async {
@@ -2335,7 +2351,8 @@ Future<void> addExpense(BuildContext context) async {
 class ExpenseSheet extends StatefulWidget {
   final String? presetName; // مثلاً "سلفة"
   final String? presetWho; // البايع اللي متحدد مسبقاً
-  const ExpenseSheet({super.key, this.presetName, this.presetWho});
+  final Map? editOf; // المصروف اللي بيتعدل (من حركة الخزنة)
+  const ExpenseSheet({super.key, this.presetName, this.presetWho, this.editOf});
   @override
   State<ExpenseSheet> createState() => _ExpenseSheetState();
 }
@@ -2350,6 +2367,13 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
     super.initState();
     if (widget.presetName != null) item.text = widget.presetName!;
     who = widget.presetWho;
+    final ed = widget.editOf;
+    if (ed != null) {
+      item.text = '${ed['name']}';
+      amount.text = trim((ed['amount'] as num).abs());
+      who = '${ed['by']}';
+      pay = '${ed['pay']}';
+    }
   }
   String pay = pays.first;
   bool busy = false;
@@ -2365,6 +2389,20 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
       busy = true;
       error = '';
     });
+    final ed = widget.editOf;
+    if (ed != null) {
+      // التعديل بيلغي الحركة القديمة ويسجل الجديدة، فلازم النت يكون شغال
+      final ok = await send(context, () => supa.rpc('edit_expense', params: {
+            'p_ledger_id': ed['id'],
+            'p_name': name,
+            'p_amount': v,
+            'p_by': who,
+            'p_pay': pay,
+          }));
+      if (ok && mounted) Navigator.pop(context, true);
+      if (mounted) setState(() => busy = false);
+      return;
+    }
     final params = {'p_name': name, 'p_amount': v, 'p_by': who, 'p_pay': pay};
     try {
       await supa.rpc('add_expense', params: params);
@@ -2446,7 +2484,8 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('مصروف جديد', style: cairo(20, FontWeight.w900)),
+                    Text(widget.editOf == null ? 'مصروف جديد' : 'تعديل المصروف',
+                        style: cairo(20, FontWeight.w900)),
                     Text('هيتخصم من الخزنة', style: cairo(13, FontWeight.w500, Colors.black54)),
                   ]),
                 ),
