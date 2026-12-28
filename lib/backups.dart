@@ -1,6 +1,7 @@
 // النسخ الاحتياطية: كل يوم ١٢ بالليل بتتعمل لوحدها، والاسترجاع بيضيف اللي ناقص بس ومابيمسحش حاجة
 import 'package:flutter/material.dart';
 
+import 'inventory.dart';
 import 'main.dart';
 
 class BackupsPage extends StatefulWidget {
