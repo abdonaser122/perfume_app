@@ -2168,22 +2168,52 @@ Future<void> editPerson(BuildContext context, String key) async {
 }
 
 // كل الحركات اللي نزلت على الشخص (من غير فلتر تاريخ)
-class PersonPage extends StatelessWidget {
+class PersonPage extends StatefulWidget {
   final String personKey;
   const PersonPage(this.personKey, {super.key});
+
+  @override
+  State<PersonPage> createState() => _PersonPageState();
+}
+
+class _PersonPageState extends State<PersonPage> {
+  // null = كل الحركات، ولو اتحدد مدى بيتعرض المدى ده بس
+  DateTimeRange? range;
+
+  String get personKey => widget.personKey;
+
+  Future<void> pickRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(now.year + 1),
+      initialDateRange: range ?? DateTimeRange(start: now, end: now),
+      helpText: 'اختار الفترة',
+    );
+    if (picked == null || !mounted) return;
+    setState(() => range = picked);
+  }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
         valueListenable: store,
         builder: (context, _, __) {
           final name = labelOf(personKey);
+          final r = range;
           final rows = [
-            for (final e in moves('0000-01-01', '9999-12-31'))
+            for (final e in r == null
+                ? moves('0000-01-01', '9999-12-31')
+                : moves(dayKey(r.start), dayKey(r.end)))
               if (e['by'] == personKey) e
           ];
           final num total = sum(rows.where((e) => (e['amount'] as num) < 0));
           return Scaffold(
             appBar: pageBar(context, name, actions: [
+              IconButton(
+                  tooltip: 'فترة',
+                  onPressed: pickRange,
+                  icon: const Icon(Icons.calendar_month_outlined)),
               IconButton(
                   tooltip: 'تعديل',
                   onPressed: () => editPerson(context, personKey),
@@ -2198,6 +2228,12 @@ class PersonPage extends StatelessWidget {
                   avatarOf({'label': name, 'photo': peopleList().firstWhere((p) => p['key'] == personKey, orElse: () => {'photo': null})['photo']}, radius: 34),
                   const SizedBox(height: 10),
                   Text('إجمالي المصاريف على $name', style: cairo(14, FontWeight.w700)),
+                  if (r != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text('من ${dayKey(r.start)} لـ ${dayKey(r.end)}',
+                          style: cairo(12, FontWeight.w600, Colors.black54)),
+                    ),
                   const SizedBox(height: 4),
                   Text(money(-total), style: cairo(22, FontWeight.w900, minus)),
                   Text('${rows.length} حركة',
@@ -2205,7 +2241,16 @@ class PersonPage extends StatelessWidget {
                 ]),
               ),
               const SizedBox(height: 14),
-              if (rows.isEmpty) Text('مفيش حركات على $name لسه', style: cairo(14)),
+              if (r != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => range = null),
+                    icon: const Icon(Icons.close, size: 18),
+                    label: const Text('إلغاء الفترة'),
+                  ),
+                ),
+              if (rows.isEmpty) Text('مفيش حركات على $name ${r == null ? 'لسه' : 'في الفترة دي'}', style: cairo(14)),
               for (final e in rows) moveTile(e),
             ]),
           );
