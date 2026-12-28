@@ -17,6 +17,7 @@ import 'inventory.dart';
 import 'report.dart';
 import 'sales.dart';
 import 'people_sales.dart';
+import 'backups.dart';
 import 'store_items.dart';
 import 'attendance.dart';
 import 'cash_close.dart';
@@ -1338,6 +1339,9 @@ class _SettingsPageState extends State<SettingsPage> {
         if (isAdmin) ...[
             row(Icons.upload, 'استرجاع من نسخة', onTap: restoreFile),
             row(Icons.history, 'استرجاع النسخة التلقائية', onTap: restoreAuto),
+            row(Icons.backup_table_outlined, 'النسخ الاحتياطية', sub: 'استرجاع من غير حذف',
+                onTap: () => Navigator.push(
+                    context, MaterialPageRoute(builder: (_) => const BackupsPage()))),
         ],
           row(Icons.lock_reset, 'تغيير الباسورد', onTap: changePassword),
           SwitchListTile(
