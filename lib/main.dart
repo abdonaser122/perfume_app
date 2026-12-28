@@ -2477,6 +2477,15 @@ class _MoneyPageState extends State<MoneyPage> {
             : month;
       });
 
+  // السهمين بيتنقلوا يوم بيوم، والشهر بيتحدد من اليوم اللي اختاره
+  void moveDay(int delta) => setState(() {
+        final now = DateTime.now();
+        final next = DateTime(day.year, day.month, day.day + delta);
+        if (next.isAfter(DateTime(now.year, now.month, now.day))) return;
+        day = next;
+        month = DateTime(day.year, day.month);
+      });
+
   Future<void> pickDay() async {
     final d = await showDatePicker(
       context: context,
@@ -2527,7 +2536,7 @@ class _MoneyPageState extends State<MoneyPage> {
           IconButton(
               onPressed: r != null
                   ? null
-                  : () => moveMonth(-1),
+                  : () => moveDay(-1),
               icon: const Icon(Icons.arrow_back_ios, size: 18),
               color: Colors.white),
           Expanded(
@@ -2536,7 +2545,7 @@ class _MoneyPageState extends State<MoneyPage> {
               child: Column(children: [
                 Text(
                     r == null
-                        ? '${months[month.month - 1]} ${month.year}'
+                        ? '${day.day} ${months[day.month - 1]} ${day.year}'
                         : '${dayKey(r.start)}  ←  ${dayKey(r.end)}',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white, fontSize: 17)),
@@ -2547,9 +2556,9 @@ class _MoneyPageState extends State<MoneyPage> {
             ),
           ),
           IconButton(
-              onPressed: r != null
+              onPressed: r != null || !day.isBefore(DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day))
                   ? null
-                  : () => moveMonth(1),
+                  : () => moveDay(1),
               icon: const Icon(Icons.arrow_forward_ios, size: 18),
               color: Colors.white),
         ]),
