@@ -5,11 +5,19 @@ const admin = createClient(
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
 
+// الويب بيبعت طلب تحقق (OPTIONS) قبل كل طلب، لازم يرد عليه ويقبل الطلب
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
 const reply = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
 // إدارة المستخدمين: للمدير بس
 Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const token = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
   const { data: me } = await admin.auth.getUser(token);
   if (me.user?.app_metadata?.role !== 'admin') return reply({ error: 'للمدير بس' }, 403);
