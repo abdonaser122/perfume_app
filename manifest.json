@@ -1,6 +1,6 @@
 {
-    "name": "perfume",
-    "short_name": "perfume",
+    "name": "perfume_app",
+    "short_name": "perfume_app",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
