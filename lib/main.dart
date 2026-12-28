@@ -2498,7 +2498,7 @@ class _ExpenseSheetState extends State<ExpenseSheet> {
               const SizedBox(height: 8),
               // السند إجباري: لازم تختار واحد من الثلاثة
               Row(children: [
-                for (final p in peopleList()) ...[
+                for (final p in [...peopleList(), {'key': 'اخري', 'label': 'اخري'}]) ...[
                   Expanded(
                     child: ChoiceChip(
                       label: SizedBox(
