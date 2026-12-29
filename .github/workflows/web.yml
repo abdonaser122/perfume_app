@@ -1,0 +1,36 @@
+name: Build web
+on:
+  push:
+    branches: [web-build]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - run: flutter create . --platforms=web --project-name perfume_app
+      # اسم الموقع اللي بيظهر تحت الأيقونة لما يتحط على الشاشة الرئيسية: perfume بدل perfume_app
+      - name: Set site name
+        run: |
+          sed -i 's/"name": "perfume_app"/"name": "perfume"/; s/"short_name": "perfume_app"/"short_name": "perfume"/' web/manifest.json
+          sed -i 's#<title>[^<]*</title>#<title>perfume</title>#; s#content="perfume_app"#content="perfume"#' web/index.html
+      # أيقونة الموقع (تبويب كروم والشاشة الرئيسية) = لوجو البرنامج بدل أيقونة Flutter
+      - name: Use app logo as site icon
+        run: |
+          cp assets/logo.png web/favicon.png
+          cp assets/logo.png web/icons/Icon-192.png
+          cp assets/logo.png web/icons/Icon-512.png
+          cp assets/logo.png web/icons/Icon-maskable-192.png
+          cp assets/logo.png web/icons/Icon-maskable-512.png
+      - run: flutter pub get
+      - name: Build web
+        run: flutter build web --release --base-href /perfume_app/
+      - name: Publish to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: build/web

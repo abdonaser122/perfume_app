@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -54,6 +55,7 @@ const releases = 'https://github.com/abdonaser122/perfume_app/releases';
 
 // silent: الفحص التلقائي أول ما التطبيق يفتح، من غير أي رسائل
 Future<void> checkUpdate(BuildContext context, {bool silent = false}) async {
+  if (kIsWeb) return; // التحديث بيكون للـ APK بس
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   void say(String t) {
     if (!silent && context.mounted) toast(context, t);
@@ -512,7 +514,21 @@ class App extends StatelessWidget {
         supportedLocales: const [Locale('ar', 'EG')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: appTheme(),
-        builder: (_, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
+        // على الويب الشاشة بتكون عريضة جدًا، فبنحصر المحتوى في عرض موبايل ونتوسطه
+        builder: (_, child) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: kIsWeb
+              ? ColoredBox(
+                  color: const Color(0xFF0B0720),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 480),
+                      child: child!,
+                    ),
+                  ),
+                )
+              : child!,
+        ),
         home: StreamBuilder<AuthState>(
           stream: supa.auth.onAuthStateChange,
           builder: (_, __) =>
@@ -554,6 +570,7 @@ class _LoginState extends State<Login> {
 
   InputDecoration field(String label, IconData icon, [Widget? suffix]) => InputDecoration(
         hintText: label,
+        hintStyle: const TextStyle(color: Color(0xFF7A7A8C)),
         prefixIcon: Icon(icon, color: const Color(0xFF6A2FC8)),
         suffixIcon: suffix,
         filled: true,

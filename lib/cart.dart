@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -277,8 +278,10 @@ class _CartPageState extends State<CartPage> {
     if (!mounted) return;
     setState(() => busy = false);
     if (ok) {
-      HapticFeedback.mediumImpact();
-      SystemSound.play(SystemSoundType.click);
+      if (!kIsWeb) {
+        HapticFeedback.mediumImpact();
+        SystemSound.play(SystemSoundType.click);
+      }
       toast(context, 'تم البيع');
       Navigator.pop(context);
     }
