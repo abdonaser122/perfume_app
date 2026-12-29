@@ -2319,7 +2319,25 @@ Widget moveTile(Map e) {
             e['by'] == '' ? '$time · ${e['pay']}' : '$time · ${e['pay']} · ${e['by']}'),
         trailing: Text(signed(v),
             style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.bold)),
-        onTap: editable ? () => editExpense(ctx, e) : null,
+        // ضغطة مطولة بتفتح خيار التعديل، عشان الضغطة العادية ماتفتحش التعديل بالغلط
+        onLongPress: editable
+            ? () => showModalBottomSheet(
+                  context: ctx,
+                  showDragHandle: true,
+                  backgroundColor: Colors.white,
+                  builder: (sheet) => SafeArea(
+                    child: ListTile(
+                      leading: const Icon(Icons.edit_outlined, color: purple),
+                      title: Text('تعديل', style: cairo(16, FontWeight.w700)),
+                      subtitle: Text('${e['name']}', style: cairo(13, FontWeight.w500, Colors.black54)),
+                      onTap: () {
+                        Navigator.pop(sheet);
+                        editExpense(ctx, e);
+                      },
+                    ),
+                  ),
+                )
+            : null,
       ),
     ),
   );
